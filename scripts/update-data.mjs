@@ -8,18 +8,20 @@
 //   node scripts/update-data.mjs BSP KSL         # only these symbols
 //   node scripts/update-data.mjs --from-dir dir  # import local CSVs (dir/BSP.csv, ...)
 //
-// Sources, tried in order for each symbol:
-//   1. https://www.pngx.com.pg/data/{SYMBOL}.csv  (the exchange's own files)
-//   2. The latest Internet Archive snapshot of that same file
-// New rows are merged into the existing data/{SYMBOL}.json, so history keeps
-// accumulating even if the source ever trims old rows.
+// Source: https://www.pngx.com.pg/data/{SYMBOL}.csv. Each file holds only the
+// most recent trading day, so history exists only because every run merges
+// that day into data/{SYMBOL}.json. A day that no run captures is lost.
 //
-// Requires Node 18+ (global fetch). No npm dependencies.
+// Requires Node 18+ and, ideally, curl. No npm dependencies.
 
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileP = promisify(execFile);
 
 export const SYMBOLS = ['BSP', 'CCP', 'CGA', 'CPL', 'KAM', 'KSL', 'NEM', 'NGP', 'NIU', 'SST', 'STO'];
 
@@ -161,14 +163,41 @@ export function csvToRows(text) {
 // Fetching
 // ---------------------------------------------------------------------------
 
+// PNGX's server drops connections from Node's built-in fetch ("other side
+// closed") but serves curl normally, so download with curl when available.
+async function curlText(url) {
+  const args = ['-sS', '-L', '--max-time', String(TIMEOUT_MS / 1000), '-w', '\n%{http_code}'];
+  for (const [k, v] of Object.entries(HEADERS)) args.push('-H', `${k}: ${v}`);
+  args.push(url);
+  const { stdout } = await execFileP('curl', args, { maxBuffer: 20 * 1024 * 1024 });
+  const cut = stdout.lastIndexOf('\n');
+  const status = Number(stdout.slice(cut + 1));
+  if (status < 200 || status >= 300) throw Object.assign(new Error(`HTTP ${status}`), { status });
+  return stdout.slice(0, cut);
+}
+
+async function nodeFetchText(url) {
+  const res = await fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+  return await res.text();
+}
+
+let haveCurl = true;
 async function fetchText(url) {
   let lastErr;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     try {
-      const res = await fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
-      return await res.text();
+      if (haveCurl) {
+        try { return await curlText(url); }
+        catch (err) { if (err.code !== 'ENOENT') throw err; haveCurl = false; }
+      }
+      return await nodeFetchText(url);
     } catch (err) {
+      if (err.stderr) err.message = String(err.stderr).trim() || err.message; // curl's own message
+      // Node's fetch reports network problems as a bare "fetch failed"; the
+      // useful part (ENOTFOUND, certificate errors, resets) is in err.cause.
+      const c = err.cause;
+      if (c) err.message += ` (${[c.code, c.message].filter(Boolean).join(': ')})`;
       lastErr = err;
       if (err.status && err.status < 500 && err.status !== 429) break; // permanent
       if (attempt < ATTEMPTS) await new Promise((r) => setTimeout(r, 2000 * attempt));
@@ -179,15 +208,6 @@ async function fetchText(url) {
 
 async function fromPngx(sym) {
   return csvToRows(await fetchText(PNGX_URL(sym)));
-}
-
-async function fromArchive(sym) {
-  const target = `www.pngx.com.pg/data/${sym}.csv`;
-  const info = JSON.parse(await fetchText(`https://archive.org/wayback/available?url=${encodeURIComponent(target)}`));
-  const snap = info?.archived_snapshots?.closest;
-  if (!snap?.timestamp) throw new Error('no archived snapshot');
-  // The id_ suffix returns the original bytes without the Wayback toolbar.
-  return csvToRows(await fetchText(`https://web.archive.org/web/${snap.timestamp}id_/http://${target}`));
 }
 
 // ---------------------------------------------------------------------------
@@ -261,7 +281,7 @@ async function main(argv) {
           if (!localFiles.has(sym)) throw new Error(`no ${sym}.csv in ${fromDir}`);
           return csvToRows(await readFile(join(fromDir, localFiles.get(sym)), 'utf8'));
         }]]
-      : [['pngx', () => fromPngx(sym)], ['archive', () => fromArchive(sym)]];
+      : [['pngx', () => fromPngx(sym)]];
     let done = false;
     for (const [name, load] of sources) {
       try {
