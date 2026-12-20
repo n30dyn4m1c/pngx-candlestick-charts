@@ -1,0 +1,7 @@
+{
+  "symbol": "KSL",
+  "columns": ["date", "open", "high", "low", "close", "volume"],
+  "rows": [
+    ["2026-12-18",3.8,4.95,3.78,3.78,0]
+  ]
+}

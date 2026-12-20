@@ -1,0 +1,7 @@
+{
+  "symbol": "KAM",
+  "columns": ["date", "open", "high", "low", "close", "volume"],
+  "rows": [
+    ["2026-12-18",2.15,2.26,1.96,2.15,0]
+  ]
+}

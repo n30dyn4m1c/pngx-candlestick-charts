@@ -1,0 +1,7 @@
+{
+  "symbol": "NGP",
+  "columns": ["date", "open", "high", "low", "close", "volume"],
+  "rows": [
+    ["2026-12-18",1.36,1.36,1.2,1.3,0]
+  ]
+}
