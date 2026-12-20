@@ -1,6 +1,6 @@
 # 📈 PNGX Candlestick Chart Viewer
 
-A lightweight web app that fetches OHLC data for PNGX-listed equities via the **NUKU API** and renders interactive candlestick charts. Designed for PNG investors, traders, and market watchers who want quick, browser-based access to recent stock data without installing software.
+A lightweight web app that renders interactive candlestick charts for PNGX-listed equities. Designed for PNG investors, traders, and market watchers who want quick, browser-based access to recent stock data without installing software.
 
 ---
 
@@ -8,57 +8,81 @@ A lightweight web app that fetches OHLC data for PNGX-listed equities via the **
 
 - **Frontend**: Single-file HTML (inline CSS + JS)
 - **Charts**: ApexCharts (candlestick)
-- **Data Source**: NUKU API (by Christian Augustyn – [GitHub](https://github.com/chrisaugu/pngx-api))
+- **Data Source**: Daily CSV files published by [PNGX Markets](https://www.pngx.com.pg/), collected by a GitHub Action
 - **Hosting**: GitHub Pages
 
 ---
 
 ## 🚀 Key Features
 
-- ✅ Static dropdown of PNGX symbols 
+- ✅ Static dropdown of PNGX symbols
 - ✅ Date pickers (default last 30 days)
-- ✅ Single-symbol OHLC fetch and render
-- ✅ Resilient API access: automatic retries with exponential backoff on transient failures (502/503/504, timeouts, network errors)
-- ✅ `localStorage` caching — falls back to last-known-good data (up to 24h) when the API is down
-- ✅ Container warm-up ping on load to reduce cold-start delays
-- ✅ One-click Retry and clear, error-type-aware status messages
-- ✅ Proper credits to NUKU API and creator
+- ✅ No third-party API at runtime: price data is served from this repo, same-origin, so there are no CORS issues, cold starts or outages to work around
+- ✅ Daily automated data refresh after the PNGX close, with history kept in git
+- ✅ Thinly traded days (no trades) render as flat candles at the close price
 
 ---
 
-## 📊 Workflow Logic
+## 📊 How it works
 
-1. User selects stock symbol from dropdown.
-2. User sets start/end dates.
-3. Click "Load chart" (or press Enter).
-4. App requests `/historicals/{SYMBOL}?start=YYYY-MM-DD&end=YYYY-MM-DD`.
-5. Parse to `{x: Date, y: [o,h,l,c]}` and update ApexCharts.
-6. Show candle count or errors if empty/unavailable.
+```
+PNGX (www.pngx.com.pg/data/{SYMBOL}.csv)
+        │  weekdays 19:23 PNG time
+        ▼
+GitHub Action: scripts/update-data.mjs
+        │  parses CSV, merges with existing history, commits if changed
+        ▼
+data/{SYMBOL}.json + data/index.json  ──►  GitHub Pages  ──►  index.html
+```
+
+1. `.github/workflows/update-data.yml` runs every weekday after market close (and on demand).
+2. It downloads each symbol's CSV from PNGX. If PNGX refuses the request, it falls back to the latest Internet Archive snapshot of the same file.
+3. New rows are merged into `data/{SYMBOL}.json` (rows of `[date, open, high, low, close, volume]`), so history accumulates even if the source trims old rows.
+4. The page loads `data/{SYMBOL}.json` and filters it to the selected dates.
 
 ---
 
-## 🗂 Included Files
+## 🗂 Files
 
-| File         | Description                     |
-|--------------|---------------------------------|
+| File | Description |
+|------|-------------|
 | `index.html` | UI, styling, JS, and chart code |
+| `data/` | Collected price data (written by the Action, don't edit by hand) |
+| `scripts/update-data.mjs` | Downloader / CSV parser (Node 18+, no dependencies) |
+| `scripts/update-data.test.mjs` | Parser tests: `node --test scripts/update-data.test.mjs` |
+| `.github/workflows/update-data.yml` | Scheduled data refresh |
 
 ---
 
-## 🛠️ Setup Instructions
+## 🛠️ Setup
 
-1. Create a new public GitHub repo.
-2. Add `index.html` (this file) to the repo root.
-3. Commit and push.
-4. In GitHub: Settings → Pages → Deploy from branch → `main` / root.
-5. Open the Pages URL and select a stock + dates.
+1. Settings → Pages → Deploy from branch → `main` / root.
+2. Settings → Actions → General → Workflow permissions → **Read and write permissions** (so the Action can commit data).
+3. Actions → **Update PNGX data** → **Run workflow** to collect the first batch now rather than waiting for the schedule.
+4. Open the Pages URL and select a stock.
+
+### If the Action can't download from PNGX
+
+Check the run log: each symbol reports which source worked or why it failed (e.g. `HTTP 403`, `got an HTML page`, or `unrecognised CSV header: [...]`).
+
+- **Blocked by PNGX**: download the CSVs in a normal browser from `https://www.pngx.com.pg/data/BSP.csv` (etc.), put them in a folder and run
+  `node scripts/update-data.mjs --from-dir path/to/folder`, then commit `data/`.
+- **Header not recognised**: add the new column names to `COLUMN_ALIASES` in `scripts/update-data.mjs`.
+
+### Run locally
+
+```sh
+node scripts/update-data.mjs          # all symbols
+node scripts/update-data.mjs BSP KSL  # just these
+python3 -m http.server                # then open http://localhost:8000
+```
 
 ---
 
 ## 📝 License & Acknowledgments
 
 - © 2025 **Neo Malesa** – Developer of this frontend.
-- **NUKU API** by Chris Augu ([GitHub Repo](https://github.com/chrisaugu/pngx-api)) – Data provider.
-- Data accuracy depends on PNGX/NUKU API uptime; use responsibly.
+- Market data © **PNGX Markets**. Data accuracy depends on PNGX; use responsibly.
+- Originally built on the **NUKU API** by Christian Augustyn ([GitHub Repo](https://github.com/chrisaugu/pngx-api)), which also showed where PNGX publishes its data.
 
 ---

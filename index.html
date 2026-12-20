@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>PNGX Candlestick Charts</title>
-  <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts@3.54.1/dist/apexcharts.min.js"></script>
   <style>
     :root{--bg:#0f172a;--card:#111827;--text:#e5e7eb;--muted:#94a3b8;--accent:#22d3ee}
     *{box-sizing:border-box}
@@ -15,8 +15,9 @@
     .container{max-width:1100px;margin:24px auto;padding:0 16px}
     .panel{background:var(--card);border:1px solid #1f2937;border-radius:16px;padding:16px}
     .controls{display:grid;grid-template-columns:1.4fr 1fr 1fr auto;gap:12px;align-items:end}
+    @media (max-width:640px){.controls{grid-template-columns:1fr 1fr}.controls>div:first-child,.controls>div:last-child{grid-column:1/-1}}
     label{font-size:12px;color:var(--muted);display:block;margin-bottom:6px}
-    select,input,button{width:100%;padding:10px 12px;border:1px solid #374151;border-radius:10px;background:#0b1220;color:var(--text)}
+    select,input,button{width:100%;padding:10px 12px;border:1px solid #374151;border-radius:10px;background:#0b1220;color:var(--text);font:inherit}
     button{cursor:pointer;border-color:#334155}
     button.primary{background:#0ea5e9;border-color:#0284c7;color:#001018}
     #status{font-size:12px;color:var(--muted);margin-top:8px;min-height:18px}
@@ -27,7 +28,7 @@
 <body>
   <header>
     <h1>PNGX Candlestick Charts</h1>
-    <div><a href="https://github.com/chrisaugu/pngx-api" target="_blank" rel="noreferrer">Powered by NUKU API</a></div>
+    <div><a href="https://www.pngx.com.pg/" target="_blank" rel="noreferrer">Data: PNGX Markets</a></div>
   </header>
 
   <div class="container">
@@ -65,22 +66,20 @@
       <div id="status"></div>
       <div id="chart"></div>
       <div class="footer">
-        Site created by Neo Malesa. Data from the public API <a href="https://github.com/chrisaugu/pngx-api" target="_blank" rel="noreferrer">NUKU API</a> created by <a href="https://github.com/chrisaugu" target="_blank" rel="noreferrer">Christian Augustyn</a>. No warranties.
+        Site created by Neo Malesa. Daily prices from the
+        <a href="https://www.pngx.com.pg/" target="_blank" rel="noreferrer">PNG National Stock Exchange (PNGX)</a>,
+        collected after each trading day by an automated job in this site's repository.
+        <span id="updated"></span>
+        Inspired by the <a href="https://github.com/chrisaugu/pngx-api" target="_blank" rel="noreferrer">NUKU API</a>
+        by <a href="https://github.com/chrisaugu" target="_blank" rel="noreferrer">Christian Augustyn</a>. No warranties.
       </div>
     </div>
   </div>
 
   <script>
-    // 1) Use documented host
-    const BASE = 'https://nuku1-btlxx2lu.b4a.run/api/v2';
-
-    // Retry/timeout tuning. The NUKU API runs on a free container tier that
-    // sleeps when idle and cold-starts on the next request, so transient
-    // 502/503/504s and slow first responses are expected. We retry those.
-    const RETRY_TIMEOUTS_MS = [15000, 20000, 25000]; // one entry per attempt; length = max attempts
-    const RETRY_BASE_DELAY_MS = 800;                  // backoff base; grows exponentially with jitter
-    const CACHE_PREFIX = 'pngx-ohlc:';
-    const CACHE_TTL_MS = 24 * 60 * 60 * 1000;         // serve cached data up to 24h old on failure
+    // Price data lives next to this page in data/{SYMBOL}.json and is refreshed
+    // by .github/workflows/update-data.yml. Rows: [date, open, high, low, close, volume].
+    const DATA_DIR = 'data';
 
     const selSymbol = document.getElementById('symbol');
     const inpStart  = document.getElementById('start');
@@ -88,10 +87,11 @@
     const btnLoad   = document.getElementById('load');
     const statusEl  = document.getElementById('status');
     const chartEl   = document.getElementById('chart');
+    const updatedEl = document.getElementById('updated');
 
-    const fmt = (d)=> new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString().slice(0,10); // guard TZ
+    // Local calendar date as YYYY-MM-DD (toISOString would shift it to UTC).
+    const fmt = (d)=> `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     function setStatus(msg){ statusEl.textContent = msg || ''; }
-    const sleep = (ms)=> new Promise(res => setTimeout(res, ms));
 
     (function initDates(){
       const end = new Date();
@@ -101,133 +101,37 @@
       inpEnd.value   = fmt(end);
     })();
 
-    // 2) Fetch with timeout to avoid hanging UI
-    async function fetchWithTimeout(url, ms = 15000) {
-      const controller = new AbortController();
-      const id = setTimeout(() => controller.abort(), ms);
-      try {
-        const resp = await fetch(url, {
-          cache: 'no-store',
-          signal: controller.signal,
-          headers: { 'Accept': 'application/json' }
-        });
-        return resp;
-      } finally {
-        clearTimeout(id);
+    // Each symbol's file is fetched once per page view.
+    const cache = new Map();
+    function loadSymbol(symbol){
+      if (!cache.has(symbol)) {
+        const p = fetch(`${DATA_DIR}/${encodeURIComponent(symbol)}.json`, { cache: 'no-cache' })
+          .then(r => {
+            if (r.status === 404) return null;
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json();
+          })
+          .then(d => (d && Array.isArray(d.rows)) ? d.rows : null);
+        p.catch(() => cache.delete(symbol)); // let a failed load be retried
+        cache.set(symbol, p);
       }
-    }
-
-    // A failure we should retry: network error, timeout, or a transient 5xx.
-    // Anything else (e.g. 400/404) is permanent — fail fast, don't retry.
-    function isTransient(err){
-      if (err && err.name === 'AbortError') return true;     // timed out
-      if (err instanceof TypeError) return true;             // network/CORS failure
-      if (err && typeof err.status === 'number') return [502, 503, 504].includes(err.status);
-      return false;
-    }
-
-    // localStorage cache so an outage degrades to "stale data" instead of a blank chart.
-    function cacheKey(symbol, start, end){ return `${CACHE_PREFIX}${symbol}|${start}|${end}`; }
-    function writeCache(symbol, start, end, series){
-      try {
-        localStorage.setItem(cacheKey(symbol, start, end), JSON.stringify({ at: Date.now(), series }));
-      } catch (_) { /* quota/full or disabled — caching is best-effort */ }
-    }
-    function readCache(symbol, start, end){
-      try {
-        const raw = localStorage.getItem(cacheKey(symbol, start, end));
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (!parsed || !Array.isArray(parsed.series)) return null;
-        if (Date.now() - parsed.at > CACHE_TTL_MS) return null;
-        // Revive x back into Date objects (JSON serialized them to strings).
-        const series = parsed.series.map(p => ({ x: new Date(p.x), y: p.y }));
-        return { at: parsed.at, series };
-      } catch (_) { return null; }
-    }
-
-    // Fire-and-forget warm-up so the container is likely awake before the first click.
-    function warmUp(){
-      fetchWithTimeout(`${BASE}/historicals/BSP?start=2024-01-01&end=2024-01-02`, 25000).catch(()=>{});
-    }
-
-    async function fetchOHLCOnce(symbol, start, end, timeoutMs){
-      const url = `${BASE}/historicals/${encodeURIComponent(symbol)}?start=${start}&end=${end}`;
-      const r = await fetchWithTimeout(url, timeoutMs);
-      if (r.status === 204) return [];
-      if (!r.ok) {
-        const e = new Error(`HTTP ${r.status}`);
-        e.status = r.status;
-        throw e;
-      }
-      // Cold-start splash/error pages come back as HTML, not JSON — treat as transient.
-      let data;
-      try {
-        data = await r.json();
-      } catch (_) {
-        const e = new Error('Invalid response (not JSON)');
-        e.status = 503;
-        throw e;
-      }
-      if(!Array.isArray(data)) return [];
-      return data
-        .map(d => ({ t: d && (d.t || d.time || d.date), o: num(d && d.o), h: num(d && d.h), l: num(d && d.l), c: num(d && d.c) }))
-        .filter(d => isFinite(d.o) && isFinite(d.h) && isFinite(d.l) && isFinite(d.c) && d.t)
-        .map(d => ({ x: new Date(d.t), y: [d.o, d.h, d.l, d.c] }));
-    }
-
-    async function fetchOHLC(symbol, start, end, onAttempt){
-      const maxAttempts = RETRY_TIMEOUTS_MS.length;
-      let lastErr;
-      for (let attempt = 1; attempt <= maxAttempts; attempt++){
-        try {
-          if (onAttempt && attempt > 1) onAttempt(attempt, maxAttempts);
-          return await fetchOHLCOnce(symbol, start, end, RETRY_TIMEOUTS_MS[attempt - 1]);
-        } catch (err) {
-          lastErr = err;
-          if (!isTransient(err) || attempt === maxAttempts) throw err;
-          // Exponential backoff with jitter before the next attempt.
-          const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt - 1) * (0.5 + Math.random());
-          await sleep(delay);
-        }
-      }
-      throw lastErr;
-    }
-
-    function num(x){
-      const n = typeof x === 'string' ? Number(x) : x;
-      return Number.isFinite(n) ? n : NaN;
-    }
-
-    function formatAge(ms){
-      const mins = Math.round(ms / 60000);
-      if (mins < 1) return 'just now';
-      if (mins < 60) return `${mins} min ago`;
-      const hrs = Math.round(mins / 60);
-      return `${hrs} hr${hrs === 1 ? '' : 's'} ago`;
+      return cache.get(symbol);
     }
 
     let chart;
     function ensureChart(){
       if(chart) return chart;
-      const options = {
-        chart: { type: 'candlestick', height: 520, animations: { enabled: false }, toolbar: { show: true } },
+      chart = new ApexCharts(chartEl, {
+        chart: { type: 'candlestick', height: 520, animations: { enabled: false }, toolbar: { show: true }, background: 'transparent' },
         theme: { mode: 'dark' },
         series: [{ name: 'OHLC', data: [] }],
         xaxis: { type: 'datetime' },
-        yaxis: { tooltip: { enabled: true } },
+        yaxis: { tooltip: { enabled: true }, labels: { formatter: v => v == null ? '' : v.toFixed(2) } },
         noData: { text: 'No data' },
         tooltip: { shared: false }
-      };
-      chart = new ApexCharts(chartEl, options);
+      });
       chart.render();
       return chart;
-    }
-
-    function daysBetween(isoStart, isoEnd){
-      const s = new Date(isoStart + 'T00:00:00Z');
-      const e = new Date(isoEnd   + 'T00:00:00Z');
-      return Math.floor((e - s) / 86400000) + 1;
     }
 
     async function loadChart(){
@@ -237,73 +141,53 @@
 
       if(!symbol){ setStatus('Please select a stock symbol.'); return; }
       if(!start || !end){ setStatus('Please select a start and end date.'); return; }
+      if (start > end) { [start, end] = [end, start]; }
 
-      // 3) Validate and normalize dates
-      if (start > end) { const t = start; start = end; end = t; }
-      const span = daysBetween(start, end);
-      if (span > 365) { setStatus('Range too large (>365 days). Please narrow the dates.'); return; }
-
-      // 4) Disable button during load
       btnLoad.disabled = true; btnLoad.textContent = 'Loading…';
-      setStatus(`Loading data for ${symbol}...`);
+      setStatus(`Loading data for ${symbol}…`);
       try{
         ensureChart();
-        const series = await fetchOHLC(symbol, start, end, (attempt, max)=>{
-          setStatus(`API slow to respond — retrying ${attempt}/${max}…`);
-        });
-        if(!series.length){
+        const rows = await loadSymbol(symbol);
+        if (!rows || !rows.length) {
           chart.updateSeries([{ name: symbol, data: [] }], true);
-          setStatus(`No candles for ${symbol} in ${start} → ${end}.`);
+          setStatus(`No data collected for ${symbol} yet.`);
           return;
         }
-        writeCache(symbol, start, end, series);
+        // ISO dates compare correctly as strings.
+        const series = rows
+          .filter(r => r[0] >= start && r[0] <= end)
+          .map(([d, o, h, l, c]) => ({ x: Date.parse(d + 'T00:00:00Z'), y: [o, h, l, c] }));
+        const first = rows[0][0], last = rows[rows.length - 1][0];
         chart.updateSeries([{ name: symbol, data: series }], true);
-        setStatus(`${symbol} · ${start} → ${end} · ${series.length} candles`);
+        if (!series.length) {
+          setStatus(`No ${symbol} candles between ${start} and ${end}. Data available ${first} → ${last}.`);
+        } else {
+          setStatus(`${symbol} · ${start} → ${end} · ${series.length} candles · data through ${last}`);
+        }
       }catch(err){
         console.error(err);
-
-        // Fall back to cached data so an outage isn't a blank screen.
-        const cached = readCache(symbol, start, end);
-        if (cached && cached.series.length){
-          ensureChart();
-          chart.updateSeries([{ name: symbol, data: cached.series }], true);
-          setStatus(`API unavailable — showing cached data from ${formatAge(Date.now() - cached.at)}.`);
-          return;
-        }
-
-        let reason;
-        if (err.name === 'AbortError') reason = 'Request timed out';
-        else if (err.status === 404) reason = `No data found for ${symbol}`;
-        else if (err.status >= 500 || err instanceof TypeError) reason = 'API is unavailable right now';
-        else reason = err.message;
-        setStatus(`${reason}. `);
-        showRetry();
+        setStatus(`Could not load ${symbol} data (${err.message}).`);
       } finally {
-        // 5) Re-enable UI
         btnLoad.disabled = false; btnLoad.textContent = 'Load chart';
       }
     }
 
-    // Append a one-click Retry control to the status line after a failure.
-    function showRetry(){
-      const btn = document.createElement('button');
-      btn.textContent = 'Retry';
-      btn.style.cssText = 'width:auto;display:inline-block;padding:4px 12px;margin-left:8px;font-size:12px';
-      btn.addEventListener('click', loadChart);
-      statusEl.appendChild(btn);
-    }
+    // Show when the data was last refreshed.
+    fetch(`${DATA_DIR}/index.json`, { cache: 'no-cache' })
+      .then(r => r.ok ? r.json() : null)
+      .then(m => {
+        if (m && m.updated) updatedEl.textContent = `Last updated ${new Date(m.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}.`;
+      })
+      .catch(() => {});
 
     btnLoad.addEventListener('click', loadChart);
-    selSymbol.addEventListener('change', ()=> setStatus(selSymbol.value ? `Selected ${selSymbol.value}. Choose dates and click Load chart.` : 'Select Stock'));
+    selSymbol.addEventListener('change', ()=> { if (selSymbol.value) loadChart(); });
     // Enter triggers a load, but not while the user is editing the date inputs.
     window.addEventListener('keydown', (e)=>{
       if (e.key !== 'Enter') return;
       if (e.target === inpStart || e.target === inpEnd) return;
       loadChart();
     });
-
-    // Warm the sleeping container so the first real click is more likely to land fast.
-    warmUp();
   </script>
 </body>
 </html>

@@ -1,0 +1,296 @@
+#!/usr/bin/env node
+// Downloads daily OHLC data for PNGX-listed equities and stores it as static
+// JSON under data/, so the GitHub Pages site can read it same-origin (no CORS,
+// no third-party API to go down).
+//
+// Usage:
+//   node scripts/update-data.mjs                 # fetch every symbol from PNGX
+//   node scripts/update-data.mjs BSP KSL         # only these symbols
+//   node scripts/update-data.mjs --from-dir dir  # import local CSVs (dir/BSP.csv, ...)
+//
+// Sources, tried in order for each symbol:
+//   1. https://www.pngx.com.pg/data/{SYMBOL}.csv  (the exchange's own files)
+//   2. The latest Internet Archive snapshot of that same file
+// New rows are merged into the existing data/{SYMBOL}.json, so history keeps
+// accumulating even if the source ever trims old rows.
+//
+// Requires Node 18+ (global fetch). No npm dependencies.
+
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const SYMBOLS = ['BSP', 'CCP', 'CGA', 'CPL', 'KAM', 'KSL', 'NEM', 'NGP', 'NIU', 'SST', 'STO'];
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const DATA_DIR = join(ROOT, 'data');
+const PNGX_URL = (sym) => `https://www.pngx.com.pg/data/${sym}.csv?ssl=1`;
+const TIMEOUT_MS = 30000;
+const ATTEMPTS = 3;
+
+// PNGX sits behind a WAF that may reject obvious bots, so send ordinary
+// browser-like headers. Nothing identifying about the repo owner goes here.
+const HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+  'Accept': 'text/csv,text/plain,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.9',
+};
+
+// ---------------------------------------------------------------------------
+// CSV parsing
+// ---------------------------------------------------------------------------
+
+// Minimal RFC 4180 parser: handles quoted fields, escaped quotes, CRLF.
+export function parseCsv(text) {
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.some((f) => f.trim() !== '')) rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  row.push(field);
+  if (row.some((f) => f.trim() !== '')) rows.push(row);
+  return rows;
+}
+
+// Header names vary in punctuation/case ("Chg. Today", "Vol Today", "CLOSE"),
+// so compare them with everything but letters stripped.
+const norm = (s) => String(s).toLowerCase().replace(/[^a-z]/g, '');
+const COLUMN_ALIASES = {
+  date:   ['date', 'tradedate', 'tradingdate', 'day', 'time', 'timestamp'],
+  open:   ['open', 'openprice', 'opening', 'o'],
+  high:   ['high', 'highprice', 'h'],
+  low:    ['low', 'lowprice', 'l'],
+  close:  ['close', 'closeprice', 'closingprice', 'c'],
+  last:   ['last', 'lastprice', 'lasttrade', 'lasttraded'],
+  volume: ['voltoday', 'volume', 'vol', 'volumetoday', 'v'],
+};
+
+export function mapColumns(header) {
+  const n = header.map(norm);
+  const map = {};
+  for (const [key, aliases] of Object.entries(COLUMN_ALIASES)) {
+    const idx = aliases.map((a) => n.indexOf(a)).find((i) => i >= 0);
+    if (idx !== undefined) map[key] = idx;
+  }
+  return map;
+}
+
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const pad = (n) => String(n).padStart(2, '0');
+function iso(y, m, d) {
+  y = Number(y); m = Number(m); d = Number(d);
+  if (y < 100) y += 2000;
+  if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 1990 && y <= 2100)) return null;
+  return `${y}-${pad(m)}-${pad(d)}`;
+}
+
+// Returns YYYY-MM-DD or null. Slash/dash dates with the day first are assumed
+// to be DD/MM/YYYY (PNG convention) unless the first number can't be a day.
+export function parseDate(raw) {
+  const s = String(raw).trim();
+  let m;
+  if ((m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) return iso(m[1], m[2], m[3]);
+  if ((m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/))) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    return a > 12 || b <= 12 ? iso(m[3], b, a) : iso(m[3], a, b);
+  }
+  if ((m = s.match(/^(\d{1,2})[\s-]([A-Za-z]{3})[A-Za-z]*[\s,-]+(\d{2,4})$/))) {
+    const mon = MONTHS[m[2].toLowerCase()];
+    return mon ? iso(m[3], mon, m[1]) : null;
+  }
+  if ((m = s.match(/^([A-Za-z]{3})[A-Za-z]*\s+(\d{1,2}),?\s+(\d{4})$/))) {
+    const mon = MONTHS[m[1].toLowerCase()];
+    return mon ? iso(m[3], mon, m[2]) : null;
+  }
+  return null;
+}
+
+const num = (s) => {
+  if (s === undefined) return NaN;
+  const t = String(s).replace(/[,\s$]/g, '');
+  return t === '' || t === '-' ? NaN : Number(t);
+};
+const pos = (x) => Number.isFinite(x) && x > 0;
+
+// Converts CSV text into sorted [date, open, high, low, close, volume] rows.
+// Thinly traded PNGX stocks often report 0 for open/high/low on days without
+// trades; those fall back to the close so the day renders as a flat candle.
+export function csvToRows(text) {
+  const table = parseCsv(text);
+  if (!table.length) throw new Error('empty file');
+  if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('got an HTML page, not CSV (blocked or moved?)');
+  const cols = mapColumns(table[0]);
+  if (cols.date === undefined || (cols.close === undefined && cols.last === undefined)) {
+    throw new Error(`unrecognised CSV header: ${JSON.stringify(table[0])}`);
+  }
+  const byDate = new Map();
+  for (const r of table.slice(1)) {
+    const date = parseDate(r[cols.date] ?? '');
+    if (!date) continue;
+    let c = num(r[cols.close]);
+    if (!pos(c)) c = num(r[cols.last]);
+    if (!pos(c)) continue;
+    let o = num(r[cols.open]), h = num(r[cols.high]), l = num(r[cols.low]);
+    if (!pos(o)) o = c;
+    if (!pos(h)) h = Math.max(o, c);
+    if (!pos(l)) l = Math.min(o, c);
+    h = Math.max(h, o, c, l);
+    l = Math.min(l, o, c, h);
+    const v = num(r[cols.volume]);
+    byDate.set(date, [date, o, h, l, c, Number.isFinite(v) ? v : 0]);
+  }
+  return [...byDate.values()].sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+// ---------------------------------------------------------------------------
+// Fetching
+// ---------------------------------------------------------------------------
+
+async function fetchText(url) {
+  let lastErr;
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+      return await res.text();
+    } catch (err) {
+      lastErr = err;
+      if (err.status && err.status < 500 && err.status !== 429) break; // permanent
+      if (attempt < ATTEMPTS) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+  }
+  throw lastErr;
+}
+
+async function fromPngx(sym) {
+  return csvToRows(await fetchText(PNGX_URL(sym)));
+}
+
+async function fromArchive(sym) {
+  const target = `www.pngx.com.pg/data/${sym}.csv`;
+  const info = JSON.parse(await fetchText(`https://archive.org/wayback/available?url=${encodeURIComponent(target)}`));
+  const snap = info?.archived_snapshots?.closest;
+  if (!snap?.timestamp) throw new Error('no archived snapshot');
+  // The id_ suffix returns the original bytes without the Wayback toolbar.
+  return csvToRows(await fetchText(`https://web.archive.org/web/${snap.timestamp}id_/http://${target}`));
+}
+
+// ---------------------------------------------------------------------------
+// Storage
+// ---------------------------------------------------------------------------
+
+async function readJson(path, fallback) {
+  try { return JSON.parse(await readFile(path, 'utf8')); } catch { return fallback; }
+}
+
+// One row per line keeps git diffs small and readable.
+function serialise(sym, rows) {
+  const body = rows.map((r) => '    ' + JSON.stringify(r)).join(',\n');
+  return `{\n  "symbol": ${JSON.stringify(sym)},\n  "columns": ["date", "open", "high", "low", "close", "volume"],\n  "rows": [\n${body}\n  ]\n}\n`;
+}
+
+export function mergeRows(existing, incoming) {
+  const byDate = new Map(existing.map((r) => [r[0], r]));
+  for (const r of incoming) byDate.set(r[0], r);
+  return [...byDate.values()].sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+async function writeIfChanged(path, content) {
+  const prev = existsSync(path) ? await readFile(path, 'utf8') : null;
+  if (prev === content) return false;
+  await writeFile(path, content);
+  return true;
+}
+
+async function store(sym, incoming) {
+  const path = join(DATA_DIR, `${sym}.json`);
+  const existing = (await readJson(path, { rows: [] })).rows || [];
+  const rows = mergeRows(existing, incoming);
+  const changed = await writeIfChanged(path, serialise(sym, rows));
+  return { rows, added: rows.length - existing.length, changed };
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+async function main(argv) {
+  let fromDir = null;
+  const wanted = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--from-dir') fromDir = argv[++i];
+    else wanted.push(argv[i].toUpperCase());
+  }
+  await mkdir(DATA_DIR, { recursive: true });
+
+  let symbols = wanted.length ? wanted : SYMBOLS;
+  const localFiles = new Map(); // SYMBOL -> file name as it exists on disk
+  if (fromDir) {
+    for (const f of await readdir(fromDir)) {
+      if (/\.csv$/i.test(f)) localFiles.set(f.replace(/\.csv$/i, '').toUpperCase(), f);
+    }
+    if (!wanted.length) symbols = [...localFiles.keys()];
+  }
+  // Symbols become file names and URL path segments, so allow tickers only.
+  const bad = symbols.filter((s) => !/^[A-Z0-9]{1,8}$/.test(s));
+  if (bad.length) throw new Error(`invalid symbol(s): ${bad.join(', ')}`);
+
+  const manifestPath = join(DATA_DIR, 'index.json');
+  const manifest = await readJson(manifestPath, { symbols: {} });
+  manifest.symbols ||= {};
+  let ok = 0;
+
+  for (const sym of symbols) {
+    const sources = fromDir
+      ? [['file', async () => {
+          if (!localFiles.has(sym)) throw new Error(`no ${sym}.csv in ${fromDir}`);
+          return csvToRows(await readFile(join(fromDir, localFiles.get(sym)), 'utf8'));
+        }]]
+      : [['pngx', () => fromPngx(sym)], ['archive', () => fromArchive(sym)]];
+    let done = false;
+    for (const [name, load] of sources) {
+      try {
+        const incoming = await load();
+        if (!incoming.length) throw new Error('no usable rows');
+        const { rows, added, changed } = await store(sym, incoming);
+        const first = rows[0][0], last = rows[rows.length - 1][0];
+        manifest.symbols[sym] = { first, last, count: rows.length };
+        console.log(`${sym}: ${name} ok — ${incoming.length} rows fetched, ${added} new, ${rows.length} total (${first} → ${last})${changed ? '' : ', unchanged'}`);
+        ok++; done = true;
+        break;
+      } catch (err) {
+        console.warn(`${sym}: ${name} failed — ${err.message}`);
+      }
+    }
+    if (!done) console.warn(`${sym}: no source worked; keeping existing data`);
+  }
+
+  // Only bump `updated` when some symbol's data actually moved, so runs that
+  // find nothing new produce no commit.
+  const ordered = Object.fromEntries(Object.keys(manifest.symbols).sort().map((k) => [k, manifest.symbols[k]]));
+  const prev = await readJson(manifestPath, { symbols: {} });
+  const updated = JSON.stringify(prev.symbols) === JSON.stringify(ordered) ? prev.updated : new Date().toISOString();
+  await writeIfChanged(manifestPath, JSON.stringify({ updated: updated ?? null, symbols: ordered }, null, 2) + '\n');
+
+  console.log(`\n${ok}/${symbols.length} symbols updated.`);
+  if (ok === 0) process.exitCode = 1; // surface a total outage as a failed run
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main(process.argv.slice(2)).catch((err) => { console.error(err); process.exitCode = 1; });
+}
