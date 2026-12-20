@@ -1,0 +1,7 @@
+{
+  "symbol": "BSP",
+  "columns": ["date", "open", "high", "low", "close", "volume"],
+  "rows": [
+    ["2026-12-18",27.8,28.65,24.55,27.79,35784]
+  ]
+}
