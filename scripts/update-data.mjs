@@ -133,8 +133,8 @@ export function csvToRows(text) {
   const table = parseCsv(text);
   if (!table.length) throw new Error('empty file');
   if (/^\s*<(!doctype|html)/i.test(text)) {
-    const title = (text.match(/<title[^>]*>([^<]*)/i)?.[1] || '').trim().slice(0, 80);
-    throw new Error(`got an HTML page, not CSV${title ? ` ("${title}")` : ''} (blocked or moved?)`);
+    const snippet = text.replace(/\s+/g, ' ').slice(0, 300);
+    throw new Error(`got an HTML page, not CSV (blocked or moved?): ${snippet}`);
   }
   const cols = mapColumns(table[0]);
   if (cols.date === undefined || (cols.close === undefined && cols.last === undefined)) {
