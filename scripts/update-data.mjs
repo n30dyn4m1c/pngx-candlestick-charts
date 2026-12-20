@@ -30,10 +30,11 @@ const DATA_DIR = join(ROOT, 'data');
 const PNGX_URL = (sym) => `https://www.pngx.com.pg/data/${sym}.csv?ssl=1`;
 const TIMEOUT_MS = 30000;
 const ATTEMPTS = 3;
+const PAUSE_BETWEEN_SYMBOLS_MS = 4000; // stay polite to PNGX's bot filter
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Keep the request minimal. PNGX served the CSV to curl with just this user
-// agent, but returned an HTML page when the request claimed to be full Chrome
-// with extra Accept headers. Nothing identifying about the repo owner goes here.
+// Keep the request minimal: this is what PNGX has served the CSV to from
+// GitHub's runners. Nothing identifying about the repo owner goes here.
 const HEADERS = { 'User-Agent': 'Mozilla/5.0' };
 
 // ---------------------------------------------------------------------------
@@ -200,14 +201,26 @@ async function fetchText(url) {
       if (c) err.message += ` (${[c.code, c.message].filter(Boolean).join(': ')})`;
       lastErr = err;
       if (err.status && err.status < 500 && err.status !== 429) break; // permanent
-      if (attempt < ATTEMPTS) await new Promise((r) => setTimeout(r, 2000 * attempt));
+      if (attempt < ATTEMPTS) await sleep(2000 * attempt);
     }
   }
   throw lastErr;
 }
 
+// PNGX's bot filter sometimes answers with an HTML page instead of the CSV,
+// apparently when it sees a burst of requests. It clears after a pause, so
+// treat that as temporary and retry with growing waits.
+const HTML_RETRY_WAITS_MS = [15000, 45000];
 async function fromPngx(sym) {
-  return csvToRows(await fetchText(PNGX_URL(sym)));
+  for (let i = 0; ; i++) {
+    try {
+      return csvToRows(await fetchText(PNGX_URL(sym)));
+    } catch (err) {
+      if (!/HTML page/.test(err.message) || i >= HTML_RETRY_WAITS_MS.length) throw err;
+      console.warn(`${sym}: got HTML instead of CSV, retrying in ${HTML_RETRY_WAITS_MS[i] / 1000}s`);
+      await sleep(HTML_RETRY_WAITS_MS[i]);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +288,8 @@ async function main(argv) {
   manifest.symbols ||= {};
   let ok = 0;
 
-  for (const sym of symbols) {
+  for (const [i, sym] of symbols.entries()) {
+    if (i > 0 && !fromDir) await sleep(PAUSE_BETWEEN_SYMBOLS_MS);
     const sources = fromDir
       ? [['file', async () => {
           if (!localFiles.has(sym)) throw new Error(`no ${sym}.csv in ${fromDir}`);
