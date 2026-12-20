@@ -1,0 +1,51 @@
+name: Update PNGX data
+
+on:
+  schedule:
+    # Weekdays 09:23 UTC = 19:23 in Port Moresby (UTC+10), after the PNGX close.
+    - cron: '23 9 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: 'Space-separated symbols to update (blank = all)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Test parser
+        run: node --test scripts/update-data.test.mjs
+
+      - name: Fetch data
+        env:
+          SYMBOLS: ${{ github.event.inputs.symbols }}
+        # $SYMBOLS is unquoted on purpose: it splits into one argument per symbol.
+        run: node scripts/update-data.mjs $SYMBOLS
+
+      - name: Commit changes
+        run: |
+          git add data/
+          if git diff --cached --quiet; then
+            echo "No new data."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update PNGX data ($(date -u +%Y-%m-%d))"
+          git push
