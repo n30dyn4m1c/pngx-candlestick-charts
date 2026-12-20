@@ -31,6 +31,12 @@ test('csvToRows maps a NUKU-style header and fills empty O/H/L', () => {
   ]);
 });
 
+test('csvToRows parses a real PNGX file (Dec 2026)', () => {
+  const csv = 'Date,Short Name,Bid,Offer,Last,Close,High,Low,Open,Chg. Today,Vol. Today,Num. Trades\n'
+    + '18/12/2026,BSP,27.78,27.8,27.79,27.79,28.65,24.55,27.8,-0.01,35784,2\n';
+  assert.deepEqual(csvToRows(csv), [['2026-12-18', 27.8, 28.65, 24.55, 27.79, 35784]]);
+});
+
 test('csvToRows falls back to Last when Close is empty, sorts, dedupes', () => {
   const csv = 'DATE,OPEN,HIGH,LOW,LAST,VOLUME\n18/12/2026,1,2,0.5,1.5,10\n17/12/2026,1,1,1,1,0\n18/12/2026,1,2,0.5,1.6,11\n';
   assert.deepEqual(csvToRows(csv), [

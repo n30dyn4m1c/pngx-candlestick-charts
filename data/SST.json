@@ -1,0 +1,7 @@
+{
+  "symbol": "SST",
+  "columns": ["date", "open", "high", "low", "close", "volume"],
+  "rows": [
+    ["2026-12-18",50,50,50,50,0]
+  ]
+}

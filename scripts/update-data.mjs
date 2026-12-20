@@ -8,18 +8,20 @@
 //   node scripts/update-data.mjs BSP KSL         # only these symbols
 //   node scripts/update-data.mjs --from-dir dir  # import local CSVs (dir/BSP.csv, ...)
 //
-// Sources, tried in order for each symbol:
-//   1. https://www.pngx.com.pg/data/{SYMBOL}.csv  (the exchange's own files)
-//   2. The latest Internet Archive snapshot of that same file
-// New rows are merged into the existing data/{SYMBOL}.json, so history keeps
-// accumulating even if the source ever trims old rows.
+// Source: https://www.pngx.com.pg/data/{SYMBOL}.csv. Each file holds only the
+// most recent trading day, so history exists only because every run merges
+// that day into data/{SYMBOL}.json. A day that no run captures is lost.
 //
-// Requires Node 18+ (global fetch). No npm dependencies.
+// Requires Node 18+ and, ideally, curl. No npm dependencies.
 
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileP = promisify(execFile);
 
 export const SYMBOLS = ['BSP', 'CCP', 'CGA', 'CPL', 'KAM', 'KSL', 'NEM', 'NGP', 'NIU', 'SST', 'STO'];
 
@@ -28,14 +30,12 @@ const DATA_DIR = join(ROOT, 'data');
 const PNGX_URL = (sym) => `https://www.pngx.com.pg/data/${sym}.csv?ssl=1`;
 const TIMEOUT_MS = 30000;
 const ATTEMPTS = 3;
+const PAUSE_BETWEEN_SYMBOLS_MS = 4000; // stay polite to PNGX's bot filter
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// PNGX sits behind a WAF that may reject obvious bots, so send ordinary
-// browser-like headers. Nothing identifying about the repo owner goes here.
-const HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
-  'Accept': 'text/csv,text/plain,*/*;q=0.8',
-  'Accept-Language': 'en-US,en;q=0.9',
-};
+// Keep the request minimal: this is what PNGX has served the CSV to from
+// GitHub's runners. Nothing identifying about the repo owner goes here.
+const HEADERS = { 'User-Agent': 'Mozilla/5.0' };
 
 // ---------------------------------------------------------------------------
 // CSV parsing
@@ -133,7 +133,10 @@ const pos = (x) => Number.isFinite(x) && x > 0;
 export function csvToRows(text) {
   const table = parseCsv(text);
   if (!table.length) throw new Error('empty file');
-  if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('got an HTML page, not CSV (blocked or moved?)');
+  if (/^\s*<(!doctype|html)/i.test(text)) {
+    const snippet = text.replace(/\s+/g, ' ').slice(0, 300);
+    throw new Error(`got an HTML page, not CSV (blocked or moved?): ${snippet}`);
+  }
   const cols = mapColumns(table[0]);
   if (cols.date === undefined || (cols.close === undefined && cols.last === undefined)) {
     throw new Error(`unrecognised CSV header: ${JSON.stringify(table[0])}`);
@@ -161,33 +164,63 @@ export function csvToRows(text) {
 // Fetching
 // ---------------------------------------------------------------------------
 
+// PNGX's server drops connections from Node's built-in fetch ("other side
+// closed") but serves curl normally, so download with curl when available.
+async function curlText(url) {
+  const args = ['-sS', '-L', '--max-time', String(TIMEOUT_MS / 1000), '-w', '\n%{http_code}'];
+  for (const [k, v] of Object.entries(HEADERS)) args.push('-H', `${k}: ${v}`);
+  args.push(url);
+  const { stdout } = await execFileP('curl', args, { maxBuffer: 20 * 1024 * 1024 });
+  const cut = stdout.lastIndexOf('\n');
+  const status = Number(stdout.slice(cut + 1));
+  if (status < 200 || status >= 300) throw Object.assign(new Error(`HTTP ${status}`), { status });
+  return stdout.slice(0, cut);
+}
+
+async function nodeFetchText(url) {
+  const res = await fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+  return await res.text();
+}
+
+let haveCurl = true;
 async function fetchText(url) {
   let lastErr;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     try {
-      const res = await fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
-      return await res.text();
+      if (haveCurl) {
+        try { return await curlText(url); }
+        catch (err) { if (err.code !== 'ENOENT') throw err; haveCurl = false; }
+      }
+      return await nodeFetchText(url);
     } catch (err) {
+      if (err.stderr) err.message = String(err.stderr).trim() || err.message; // curl's own message
+      // Node's fetch reports network problems as a bare "fetch failed"; the
+      // useful part (ENOTFOUND, certificate errors, resets) is in err.cause.
+      const c = err.cause;
+      if (c) err.message += ` (${[c.code, c.message].filter(Boolean).join(': ')})`;
       lastErr = err;
       if (err.status && err.status < 500 && err.status !== 429) break; // permanent
-      if (attempt < ATTEMPTS) await new Promise((r) => setTimeout(r, 2000 * attempt));
+      if (attempt < ATTEMPTS) await sleep(2000 * attempt);
     }
   }
   throw lastErr;
 }
 
+// PNGX's bot filter sometimes answers with an HTML page instead of the CSV,
+// apparently when it sees a burst of requests. It clears after a pause, so
+// treat that as temporary and retry with growing waits.
+const HTML_RETRY_WAITS_MS = [15000, 45000];
 async function fromPngx(sym) {
-  return csvToRows(await fetchText(PNGX_URL(sym)));
-}
-
-async function fromArchive(sym) {
-  const target = `www.pngx.com.pg/data/${sym}.csv`;
-  const info = JSON.parse(await fetchText(`https://archive.org/wayback/available?url=${encodeURIComponent(target)}`));
-  const snap = info?.archived_snapshots?.closest;
-  if (!snap?.timestamp) throw new Error('no archived snapshot');
-  // The id_ suffix returns the original bytes without the Wayback toolbar.
-  return csvToRows(await fetchText(`https://web.archive.org/web/${snap.timestamp}id_/http://${target}`));
+  for (let i = 0; ; i++) {
+    try {
+      return csvToRows(await fetchText(PNGX_URL(sym)));
+    } catch (err) {
+      if (!/HTML page/.test(err.message) || i >= HTML_RETRY_WAITS_MS.length) throw err;
+      console.warn(`${sym}: got HTML instead of CSV, retrying in ${HTML_RETRY_WAITS_MS[i] / 1000}s`);
+      await sleep(HTML_RETRY_WAITS_MS[i]);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -255,13 +288,14 @@ async function main(argv) {
   manifest.symbols ||= {};
   let ok = 0;
 
-  for (const sym of symbols) {
+  for (const [i, sym] of symbols.entries()) {
+    if (i > 0 && !fromDir) await sleep(PAUSE_BETWEEN_SYMBOLS_MS);
     const sources = fromDir
       ? [['file', async () => {
           if (!localFiles.has(sym)) throw new Error(`no ${sym}.csv in ${fromDir}`);
           return csvToRows(await readFile(join(fromDir, localFiles.get(sym)), 'utf8'));
         }]]
-      : [['pngx', () => fromPngx(sym)], ['archive', () => fromArchive(sym)]];
+      : [['pngx', () => fromPngx(sym)]];
     let done = false;
     for (const [name, load] of sources) {
       try {

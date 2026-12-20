@@ -27,7 +27,7 @@ A lightweight web app that renders interactive candlestick charts for PNGX-liste
 
 ```
 PNGX (www.pngx.com.pg/data/{SYMBOL}.csv)
-        │  weekdays 19:23 PNG time
+        │  19:23 after each trading day, and again 07:47 next morning (PNG time)
         ▼
 GitHub Action: scripts/update-data.mjs
         │  parses CSV, merges with existing history, commits if changed
@@ -35,9 +35,9 @@ GitHub Action: scripts/update-data.mjs
 data/{SYMBOL}.json + data/index.json  ──►  GitHub Pages  ──►  index.html
 ```
 
-1. `.github/workflows/update-data.yml` runs every weekday after market close (and on demand).
-2. It downloads each symbol's CSV from PNGX. If PNGX refuses the request, it falls back to the latest Internet Archive snapshot of the same file.
-3. New rows are merged into `data/{SYMBOL}.json` (rows of `[date, open, high, low, close, volume]`), so history accumulates even if the source trims old rows.
+1. `.github/workflows/update-data.yml` runs after each trading day's close, again the next morning, and on demand.
+2. It downloads each symbol's CSV from PNGX with `curl` (PNGX drops connections from Node's built-in `fetch`).
+3. **Each PNGX file contains only the latest trading day.** The run merges that day into `data/{SYMBOL}.json` (rows of `[date, open, high, low, close, volume]`), so the chart's history is only what these runs have collected since December 2026. A day that no run captures can't be recovered from PNGX later.
 4. The page loads `data/{SYMBOL}.json` and filters it to the selected dates.
 
 ---
@@ -63,11 +63,12 @@ data/{SYMBOL}.json + data/index.json  ──►  GitHub Pages  ──►  index.
 
 ### If the Action can't download from PNGX
 
-Check the run log: each symbol reports which source worked or why it failed (e.g. `HTTP 403`, `got an HTML page`, or `unrecognised CSV header: [...]`).
+Check the run log: each symbol reports whether it worked or why it failed (e.g. `HTTP 403`, `got an HTML page`, or `unrecognised CSV header: [...]`).
 
 - **Blocked by PNGX**: download the CSVs in a normal browser from `https://www.pngx.com.pg/data/BSP.csv` (etc.), put them in a folder and run
-  `node scripts/update-data.mjs --from-dir path/to/folder`, then commit `data/`.
+  `node scripts/update-data.mjs --from-dir path/to/folder`, then commit `data/`. Do this the same day: the files only hold the latest trading day.
 - **Header not recognised**: add the new column names to `COLUMN_ALIASES` in `scripts/update-data.mjs`.
+- **Schedule stopped**: GitHub disables scheduled workflows in repositories with no activity for 60 days. Re-enable it from the Actions tab.
 
 ### Run locally
 

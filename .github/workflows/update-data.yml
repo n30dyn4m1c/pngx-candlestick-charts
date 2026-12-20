@@ -1,9 +1,13 @@
 name: Update PNGX data
 
 on:
+  # PNGX's CSVs hold only the latest trading day, so a day no run captures is
+  # lost. Two runs per trading day give a second chance if GitHub skips one.
   schedule:
-    # Weekdays 09:23 UTC = 19:23 in Port Moresby (UTC+10), after the PNGX close.
+    # Mon–Fri 19:23 in Port Moresby (UTC+10), after the close.
     - cron: '23 9 * * 1-5'
+    # Tue–Sat 07:47 in Port Moresby, before the next open.
+    - cron: '47 21 * * 1-5'
   workflow_dispatch:
     inputs:
       symbols:
