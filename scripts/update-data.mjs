@@ -31,13 +31,10 @@ const PNGX_URL = (sym) => `https://www.pngx.com.pg/data/${sym}.csv?ssl=1`;
 const TIMEOUT_MS = 30000;
 const ATTEMPTS = 3;
 
-// PNGX sits behind a WAF that may reject obvious bots, so send ordinary
-// browser-like headers. Nothing identifying about the repo owner goes here.
-const HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
-  'Accept': 'text/csv,text/plain,*/*;q=0.8',
-  'Accept-Language': 'en-US,en;q=0.9',
-};
+// Keep the request minimal. PNGX served the CSV to curl with just this user
+// agent, but returned an HTML page when the request claimed to be full Chrome
+// with extra Accept headers. Nothing identifying about the repo owner goes here.
+const HEADERS = { 'User-Agent': 'Mozilla/5.0' };
 
 // ---------------------------------------------------------------------------
 // CSV parsing
@@ -135,7 +132,10 @@ const pos = (x) => Number.isFinite(x) && x > 0;
 export function csvToRows(text) {
   const table = parseCsv(text);
   if (!table.length) throw new Error('empty file');
-  if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('got an HTML page, not CSV (blocked or moved?)');
+  if (/^\s*<(!doctype|html)/i.test(text)) {
+    const title = (text.match(/<title[^>]*>([^<]*)/i)?.[1] || '').trim().slice(0, 80);
+    throw new Error(`got an HTML page, not CSV${title ? ` ("${title}")` : ''} (blocked or moved?)`);
+  }
   const cols = mapColumns(table[0]);
   if (cols.date === undefined || (cols.close === undefined && cols.last === undefined)) {
     throw new Error(`unrecognised CSV header: ${JSON.stringify(table[0])}`);
