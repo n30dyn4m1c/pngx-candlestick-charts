@@ -1,0 +1,24 @@
+You're running a long, mostly unattended session on this repo (pngx-candlestick-charts). The job is to recover past PNGX daily prices from the Wayback Machine and merge them into data/. Work through it end to end without checking in, except where noted below.
+
+Start by reading SPECS.md (goal, scope, constraints, data quality rules, definition of done) and TODO.md (task list and progress so far). If TODO.md shows earlier progress, carry on from the current milestone rather than starting over. Read scripts/update-data.mjs and its tests before writing anything, and reuse its parsing and merge code.
+
+How to work:
+- Take tasks from TODO.md in order. After each task, run the relevant checks, tick it off, and add a one-line entry to the progress log.
+- Commit after each completed task on branch claude/wayback-backfill, with clear messages, and push. Keep data commits separate from code commits so the PR is easy to review. Open a PR to main once there's something worth reviewing, and keep it updated.
+- Accuracy matters more than coverage: a missing day is fine, a wrong price is not. Never invent, interpolate or hand-edit prices.
+- Be polite to web.archive.org (about one request per second, backoff on 429/5xx) and cache every download, because a re-run shouldn't hit the archive again.
+- Prefer the simplest solution that meets SPECS.md. Don't add features, abstractions or dependencies the spec doesn't call for, and don't touch index.html or the GitHub Action.
+- If you make a non-obvious choice, record it under Decisions in TODO.md with a short reason.
+- Never weaken, skip or hard-code tests to get them passing. If a test or requirement looks wrong, note it under Blockers and move to the next task you can do.
+- Use subagents for wide searches (for example surveying which pngx.com.pg pages Wayback holds), and run independent commands in parallel.
+
+Stop and ask me before you:
+- import close-only prices (no open/high/low) as candles
+- add any npm dependency or new system tool (for example for PDF parsing)
+- overwrite or delete any row already in data/, or delete files outside the work area
+- push to main or force-push
+- change index.html, the data file format, or .github/workflows/update-data.yml
+If web.archive.org is refused by the network proxy, stop and tell me rather than trying other routes.
+If you hit one of these, write the question under Blockers in TODO.md, keep going on anything that doesn't depend on it, and ask at the end.
+
+You're done when every box in SPECS.md "Definition of done" is ticked and you've run `node --test scripts/`, a second backfill run that changes nothing, and the site check yourself, and they pass. Finish with a short summary: days recovered per symbol, what was verified and how, open blockers, and suggested next steps. Make sure TODO.md and docs/backfill-report.md reflect the same.
