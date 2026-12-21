@@ -101,17 +101,32 @@
       inpEnd.value   = fmt(end);
     })();
 
-    // Each symbol's file is fetched once per page view.
+    // Each symbol's files are fetched once per page view: the daily file
+    // (data/{SYM}.json) and, if present, history recovered from the Wayback
+    // Machine (data/history/{SYM}.json). History rows may have null
+    // open/high/low when the archived source only showed a close.
     const cache = new Map();
+    function fetchRows(path){
+      return fetch(path, { cache: 'no-cache' })
+        .then(r => {
+          if (r.status === 404) return null;
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then(d => (d && Array.isArray(d.rows)) ? d.rows : null);
+    }
     function loadSymbol(symbol){
       if (!cache.has(symbol)) {
-        const p = fetch(`${DATA_DIR}/${encodeURIComponent(symbol)}.json`, { cache: 'no-cache' })
-          .then(r => {
-            if (r.status === 404) return null;
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            return r.json();
-          })
-          .then(d => (d && Array.isArray(d.rows)) ? d.rows : null);
+        const s = encodeURIComponent(symbol);
+        const p = Promise.all([
+          fetchRows(`${DATA_DIR}/${s}.json`),
+          fetchRows(`${DATA_DIR}/history/${s}.json`).catch(() => null), // history is optional
+        ]).then(([live, hist]) => {
+          if (!hist) return live;
+          const byDate = new Map(hist.map(r => [r[0], r]));
+          for (const r of live || []) byDate.set(r[0], r); // the daily file wins on the same date
+          return [...byDate.values()].sort((a, b) => a[0].localeCompare(b[0]));
+        });
         p.catch(() => cache.delete(symbol)); // let a failed load be retried
         cache.set(symbol, p);
       }
@@ -124,7 +139,10 @@
       chart = new ApexCharts(chartEl, {
         chart: { type: 'candlestick', height: 520, animations: { enabled: false }, toolbar: { show: true }, background: 'transparent' },
         theme: { mode: 'dark' },
-        series: [{ name: 'OHLC', data: [] }],
+        series: [{ name: 'OHLC', type: 'candlestick', data: [] }, { name: 'Close only', type: 'line', data: [] }],
+        stroke: { width: [1, 2], curve: 'straight', colors: [undefined, '#fbbf24'] },
+        colors: ['#22d3ee', '#fbbf24'],
+        markers: { size: [0, 3] },
         xaxis: { type: 'datetime' },
         yaxis: { tooltip: { enabled: true }, labels: { formatter: v => v == null ? '' : v.toFixed(2) } },
         noData: { text: 'No data' },
@@ -149,20 +167,26 @@
         ensureChart();
         const rows = await loadSymbol(symbol);
         if (!rows || !rows.length) {
-          chart.updateSeries([{ name: symbol, data: [] }], true);
+          chart.updateSeries([{ name: symbol, type: 'candlestick', data: [] }, { name: `${symbol} close only`, type: 'line', data: [] }], true);
           setStatus(`No data collected for ${symbol} yet.`);
           return;
         }
-        // ISO dates compare correctly as strings.
-        const series = rows
-          .filter(r => r[0] >= start && r[0] <= end)
+        // ISO dates compare correctly as strings. Days with a full OHLC become
+        // candles; days whose source only gave a close are drawn as a line.
+        const inRange = rows.filter(r => r[0] >= start && r[0] <= end);
+        const isOhlc = r => r[1] != null && r[2] != null && r[3] != null;
+        const candles = inRange.filter(isOhlc)
           .map(([d, o, h, l, c]) => ({ x: Date.parse(d + 'T00:00:00Z'), y: [o, h, l, c] }));
+        const closes = inRange.filter(r => !isOhlc(r))
+          .map(([d, , , , c]) => ({ x: Date.parse(d + 'T00:00:00Z'), y: c }));
+        const series = inRange;
         const first = rows[0][0], last = rows[rows.length - 1][0];
-        chart.updateSeries([{ name: symbol, data: series }], true);
+        chart.updateSeries([{ name: symbol, type: 'candlestick', data: candles },
+                            { name: `${symbol} close only`, type: 'line', color: '#fbbf24', data: closes }], true);
         if (!series.length) {
           setStatus(`No ${symbol} candles between ${start} and ${end}. Data available ${first} → ${last}.`);
         } else {
-          setStatus(`${symbol} · ${start} → ${end} · ${series.length} candles · data through ${last}`);
+          setStatus(`${symbol} · ${start} → ${end} · ${candles.length} candles` + (closes.length ? ` + ${closes.length} close-only days` : '') + ` · data through ${last}`);
         }
       }catch(err){
         console.error(err);
