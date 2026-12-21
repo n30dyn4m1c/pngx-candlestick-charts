@@ -7,7 +7,7 @@ Current milestone: **M2 – inventory (blocked: B1)**
 - [x] 1. Explore repo and NUKU (chrisaugu/pngx-api) data format; write SPECS.md / TODO.md.
 - [x] 2. Scaffold `wayback/` package: polite HTTP client (1 req/s, backoff, UA), raw cache, CDX client; unit tests offline.
 ### M2 – inventory
-- [ ] 3. Run CDX for every source domain; save `history/inventory/cdx_inventory.csv` + counts by source and type.
+- [~] 3. Run CDX for every source domain; save `history/inventory/cdx_inventory.csv` + counts by source and type.
 - [ ] 4. Pick candidate URLs (price pages, data CSVs, reports); download samples of each format into the cache.
 ### M3 – parsers
 - [ ] 5. Document each format found (layout notes + example URLs) under Formats below.
@@ -48,3 +48,4 @@ Current milestone: **M2 – inventory (blocked: B1)**
 - 2026-12-21: Scaffolded wayback/ (polite cached client, CDX client); 7 offline tests pass.
 - 2026-12-21: Requests to allow web.archive.org rejected (B1). Built archive-independent parts: normalize/dedupe/conflicts, coverage report, chart history loading; 13 tests pass, chart checked headless.
 - 2026-12-21: Restarted wayback-history from main after PR #8 merged. Task 3 attempted: web.archive.org allowed but every connection is reset (B1 updated). No inventory yet.
+- 2026-12-21: User chose to run the download steps on their computer. Added `python -m wayback.fetch` (downloads a candidates list into the cache; 14 tests pass) and the steps in wayback/README.md. Waiting for the CDX inventory to be committed.
