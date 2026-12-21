@@ -33,8 +33,8 @@ Current milestone: **M2 – inventory (blocked: B1)**
 - D3. Branch `wayback-history` (from the user's brief) is used instead of the session's default branch name, and nothing is pushed.
 
 ## Blockers
-- B1. `web.archive.org` is not in this cloud environment's network allowlist (proxy returns 403). Two in-session requests to allow it (a new environment, then adding the host to the Default environment) were both rejected by the environments service. **Needs the user:** add `web.archive.org` under Allowed domains in the environment's Network access settings, then re-run from task 3. Nothing in M2–M5 that needs snapshot content can run until then.
-- B2. Branch `wayback-history` is local only and not pushed (brief: ask before pushing). This cloud container is temporary, so the commits are lost when the session ends unless the user approves a push.
+- B1. **Archive unreachable from the cloud session.** `web.archive.org` is now allowed in the environment (confirmed in its settings, and the proxy no longer refuses it). But every connection is reset before any reply: the CDX API, the archive home page and a raw `id_` snapshot, with both curl and Python, retried with pauses over about 10 minutes (proxy reason: `ws_closed_mid_exchange`, the tunnel to the egress proxy closed mid-exchange). This looks like archive.org, or the route to it, dropping connections from the cloud egress. Nothing in the repo can fix that. Options: (a) run the download steps on a computer that can reach archive.org (`pip install -r wayback/requirements.txt`, then `python -m wayback.cdx`), commit `history/inventory/` and `history/cache/`, and parsing can continue here fully offline from the cache; (b) connect a computer to the session through Remote Control so the downloads run there; (c) retry from a later cloud session.
+- B2. (Resolved 2026-12-21) First batch pushed and merged into main as PR #8 at the user's request. Later commits are local until the user approves another push.
 
 ## Ready for when the archive is reachable
 - `python -m wayback.cdx` → task 3. `wayback/normalize.py` + `python -m wayback.coverage` → tasks 7–9 once parsers exist.
@@ -47,3 +47,4 @@ Current milestone: **M2 – inventory (blocked: B1)**
 - 2026-12-21: Explored repo (chart reads `data/{SYM}.json` rows `[date,o,h,l,c,v]`) and NUKU models; created SPECS.md, TODO.md.
 - 2026-12-21: Scaffolded wayback/ (polite cached client, CDX client); 7 offline tests pass.
 - 2026-12-21: Requests to allow web.archive.org rejected (B1). Built archive-independent parts: normalize/dedupe/conflicts, coverage report, chart history loading; 13 tests pass, chart checked headless.
+- 2026-12-21: Restarted wayback-history from main after PR #8 merged. Task 3 attempted: web.archive.org allowed but every connection is reset (B1 updated). No inventory yet.
