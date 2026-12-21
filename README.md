@@ -20,6 +20,7 @@ A lightweight web app that renders interactive candlestick charts for PNGX-liste
 - ✅ No third-party API at runtime: price data is served from this repo, same-origin, so there are no CORS issues, cold starts or outages to work around
 - ✅ Daily automated data refresh after the PNGX close, with history kept in git
 - ✅ Thinly traded days (no trades) render as flat candles at the close price
+- ⚠️ Candles span open → close only. PNGX's High/Low columns aren't the day's range (they repeat across days and show a spread even with zero volume), so they're ignored and PNGX publishes no other intraday range
 
 ---
 
@@ -75,6 +76,7 @@ Check the run log: each symbol reports whether it worked or why it failed (e.g. 
 ```sh
 node scripts/update-data.mjs          # all symbols
 node scripts/update-data.mjs BSP KSL  # just these
+node scripts/update-data.mjs --rebuild  # re-apply candle rules to data/ (no download)
 python3 -m http.server                # then open http://localhost:8000
 ```
 

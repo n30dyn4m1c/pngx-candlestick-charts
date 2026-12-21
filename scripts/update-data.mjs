@@ -7,6 +7,7 @@
 //   node scripts/update-data.mjs                 # fetch every symbol from PNGX
 //   node scripts/update-data.mjs BSP KSL         # only these symbols
 //   node scripts/update-data.mjs --from-dir dir  # import local CSVs (dir/BSP.csv, ...)
+//   node scripts/update-data.mjs --rebuild       # re-apply candle rules to data/, no download
 //
 // Source: https://www.pngx.com.pg/data/{SYMBOL}.csv. Each file holds only the
 // most recent trading day, so history exists only because every run merges
@@ -73,8 +74,6 @@ const norm = (s) => String(s).toLowerCase().replace(/[^a-z]/g, '');
 const COLUMN_ALIASES = {
   date:   ['date', 'tradedate', 'tradingdate', 'day', 'time', 'timestamp'],
   open:   ['open', 'openprice', 'opening', 'o'],
-  high:   ['high', 'highprice', 'h'],
-  low:    ['low', 'lowprice', 'l'],
   close:  ['close', 'closeprice', 'closingprice', 'c'],
   last:   ['last', 'lastprice', 'lasttrade', 'lasttraded'],
   volume: ['voltoday', 'volume', 'vol', 'volumetoday', 'v'],
@@ -128,8 +127,20 @@ const num = (s) => {
 const pos = (x) => Number.isFinite(x) && x > 0;
 
 // Converts CSV text into sorted [date, open, high, low, close, volume] rows.
-// Thinly traded PNGX stocks often report 0 for open/high/low on days without
-// trades; those fall back to the close so the day renders as a flat candle.
+// Builds a stored row [date, open, high, low, close, volume] from a day's
+// open, close and volume.
+//
+// PNGX's High and Low columns are NOT the day's range: they stay the same
+// from day to day and show a spread even on days with zero volume (e.g. NEM
+// 490/450, CPL 1.11/0.60), so they look like longer-period extremes. They
+// are ignored, and the candle spans open→close only. A day with no trades
+// (volume 0) is a flat line at the close. Unknown volume (null) is treated
+// as a trading day.
+export function toCandle(date, o, c, v) {
+  if (!pos(o) || v === 0) o = c;
+  return [date, o, Math.max(o, c), Math.min(o, c), c, Number.isFinite(v) ? v : null];
+}
+
 export function csvToRows(text) {
   const table = parseCsv(text);
   if (!table.length) throw new Error('empty file');
@@ -148,14 +159,7 @@ export function csvToRows(text) {
     let c = num(r[cols.close]);
     if (!pos(c)) c = num(r[cols.last]);
     if (!pos(c)) continue;
-    let o = num(r[cols.open]), h = num(r[cols.high]), l = num(r[cols.low]);
-    if (!pos(o)) o = c;
-    if (!pos(h)) h = Math.max(o, c);
-    if (!pos(l)) l = Math.min(o, c);
-    h = Math.max(h, o, c, l);
-    l = Math.min(l, o, c, h);
-    const v = num(r[cols.volume]);
-    byDate.set(date, [date, o, h, l, c, Number.isFinite(v) ? v : 0]);
+    byDate.set(date, toCandle(date, num(r[cols.open]), c, num(r[cols.volume])));
   }
   return [...byDate.values()].sort((a, b) => a[0].localeCompare(b[0]));
 }
@@ -237,10 +241,14 @@ function serialise(sym, rows) {
   return `{\n  "symbol": ${JSON.stringify(sym)},\n  "columns": ["date", "open", "high", "low", "close", "volume"],\n  "rows": [\n${body}\n  ]\n}\n`;
 }
 
+// Incoming rows win. Every row is rebuilt with toCandle, so stored history
+// always follows the current candle rules.
 export function mergeRows(existing, incoming) {
   const byDate = new Map(existing.map((r) => [r[0], r]));
   for (const r of incoming) byDate.set(r[0], r);
-  return [...byDate.values()].sort((a, b) => a[0].localeCompare(b[0]));
+  return [...byDate.values()]
+    .map(([d, o, , , c, v]) => toCandle(d, o, c, v))
+    .sort((a, b) => a[0].localeCompare(b[0]));
 }
 
 async function writeIfChanged(path, content) {
@@ -265,11 +273,23 @@ async function store(sym, incoming) {
 async function main(argv) {
   let fromDir = null;
   const wanted = [];
+  let rebuild = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--from-dir') fromDir = argv[++i];
+    else if (argv[i] === '--rebuild') rebuild = true;
     else wanted.push(argv[i].toUpperCase());
   }
   await mkdir(DATA_DIR, { recursive: true });
+
+  // Re-apply the candle rules to stored data without downloading anything.
+  if (rebuild) {
+    for (const f of (await readdir(DATA_DIR)).filter((f) => /^[A-Z0-9]+\.json$/.test(f))) {
+      const sym = f.replace(/\.json$/, '');
+      const { changed } = await store(sym, []);
+      console.log(`${sym}: ${changed ? 'rebuilt' : 'already up to date'}`);
+    }
+    return;
+  }
 
   let symbols = wanted.length ? wanted : SYMBOLS;
   const localFiles = new Map(); // SYMBOL -> file name as it exists on disk
