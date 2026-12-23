@@ -49,3 +49,4 @@ Current milestone: **M2 – inventory (blocked: B1)**
 - 2026-12-21: Requests to allow web.archive.org rejected (B1). Built archive-independent parts: normalize/dedupe/conflicts, coverage report, chart history loading; 13 tests pass, chart checked headless.
 - 2026-12-21: Restarted wayback-history from main after PR #8 merged. Task 3 attempted: web.archive.org allowed but every connection is reset (B1 updated). No inventory yet.
 - 2026-12-21: User chose to run the download steps on their computer. Added `python -m wayback.fetch` (downloads a candidates list into the cache; 14 tests pass) and the steps in wayback/README.md. Waiting for the CDX inventory to be committed.
+- 2026-12-23: Retried task 3 from a new cloud container at the user's request: still every connection to web.archive.org reset (curl once, pipeline client 5× with backoff). B1 unchanged.
