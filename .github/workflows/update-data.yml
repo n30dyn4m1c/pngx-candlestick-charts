@@ -1,19 +1,14 @@
 name: Update PNGX data
 
 on:
-  # PNGX's CSVs hold only the latest trading day, so a day no run captures is
-  # lost. Two runs per trading day give a second chance if GitHub skips one.
+  # PNGX's CSVs hold only the last few trading days, so a day no run captures
+  # in time is lost. Two runs per trading day give plenty of chances.
   schedule:
     # Mon–Fri 19:23 in Port Moresby (UTC+10), after the close.
     - cron: '23 9 * * 1-5'
     # Tue–Sat 07:47 in Port Moresby, before the next open.
     - cron: '47 21 * * 1-5'
   workflow_dispatch:
-    inputs:
-      symbols:
-        description: 'Space-separated symbols to update (blank = all)'
-        required: false
-        default: ''
 
 permissions:
   contents: write
@@ -36,15 +31,16 @@ jobs:
       - name: Test parser
         run: node --test scripts/update-data.test.mjs
 
+      # Fails if any symbol could not be collected, after saving the others.
       - name: Fetch data
-        env:
-          SYMBOLS: ${{ github.event.inputs.symbols }}
-        # $SYMBOLS is unquoted on purpose: it splits into one argument per symbol.
-        run: node scripts/update-data.mjs $SYMBOLS
+        run: node scripts/update-data.mjs
 
+      # Also runs when the fetch failed, so partial data is kept. The job is
+      # still marked as failed, which triggers GitHub's email.
       - name: Commit changes
+        if: ${{ !cancelled() }}
         run: |
-          git add data/
+          git add data/pngx.json
           if git diff --cached --quiet; then
             echo "No new data."
             exit 0
