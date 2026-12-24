@@ -3,215 +3,395 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PNGX Candlestick Charts</title>
-  <script src="https://cdn.jsdelivr.net/npm/apexcharts@3.54.1/dist/apexcharts.min.js"></script>
+  <title>PNGX Price &amp; Volume Viewer</title>
+  <link rel="icon" href="data:," />
   <style>
-    :root{--bg:#0f172a;--card:#111827;--text:#e5e7eb;--muted:#94a3b8;--accent:#22d3ee}
+    :root{--bg:#0f172a;--card:#111827;--field:#0b1220;--text:#e5e7eb;--muted:#94a3b8;--line:#1f2937;--border:#374151;--accent:#22d3ee;color-scheme:dark}
     *{box-sizing:border-box}
     body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial;background:var(--bg);color:var(--text)}
-    header{padding:18px 20px;border-bottom:1px solid #1f2937;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
-    header h1{margin:0;font-size:18px;letter-spacing:.3px}
+    header{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+    h1{margin:0;font-size:18px;letter-spacing:.3px}
+    h2{margin:18px 0 0;font-size:15px;font-weight:600}
     a{color:var(--accent);text-decoration:none}
+    button{font:inherit;color:inherit;cursor:pointer}
+    :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     .container{max-width:1100px;margin:24px auto;padding:0 16px}
-    .panel{background:var(--card);border:1px solid #1f2937;border-radius:16px;padding:16px}
-    .controls{display:grid;grid-template-columns:1.4fr 1fr 1fr auto;gap:12px;align-items:end}
-    @media (max-width:640px){.controls{grid-template-columns:1fr 1fr}.controls>div:first-child,.controls>div:last-child{grid-column:1/-1}}
-    label{font-size:12px;color:var(--muted);display:block;margin-bottom:6px}
-    select,input,button{width:100%;padding:10px 12px;border:1px solid #374151;border-radius:10px;background:#0b1220;color:var(--text);font:inherit}
-    button{cursor:pointer;border-color:#334155}
-    button.primary{background:#0ea5e9;border-color:#0284c7;color:#001018}
-    #status{font-size:12px;color:var(--muted);margin-top:8px;min-height:18px}
-    #chart{background:var(--card);border:1px solid #1f2937;border-radius:16px;margin-top:16px}
-    .footer{opacity:.7;font-size:12px;margin-top:10px;line-height:1.4}
+    .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+    .muted{color:var(--muted);font-size:12px;line-height:1.4}
+
+    .controls{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between}
+    .ranges{display:flex;gap:6px}
+    .ranges button,.picker summary,.bulk button{min-height:40px;padding:8px 14px;border:1px solid var(--border);border-radius:10px;background:var(--field)}
+    .ranges button[aria-pressed=true]{background:#0ea5e9;border-color:#0ea5e9;color:#001018;font-weight:600}
+    .picker{position:relative;min-width:210px}
+    .picker summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:10px;align-items:center}
+    .picker summary::-webkit-details-marker{display:none}
+    .picker summary::after{content:"▾";color:var(--muted)}
+    .menu{position:absolute;z-index:1;top:calc(100% + 6px);left:0;width:100%;max-height:min(70vh,480px);overflow:auto;padding:8px;background:var(--field);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px #0008}
+    .bulk{display:flex;gap:6px;margin-bottom:6px}
+    .bulk button{flex:1;padding:8px 6px;font-size:13px}
+    .option{display:flex;align-items:center}
+    .option label{display:grid;place-items:center;width:40px;height:40px;cursor:pointer}
+    .option input{width:18px;height:18px;margin:0;accent-color:#0ea5e9;cursor:pointer}
+    .option button{flex:1;display:flex;align-items:center;gap:10px;height:40px;padding:0 8px;border:0;border-radius:8px;background:none;text-align:left}
+    .option button:hover,.legend button:hover{background:#1e293b}
+
+    .legend{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:0 12px}
+    .legend button{display:flex;align-items:center;gap:8px;width:100%;min-height:28px;padding:3px 6px;border:0;border-radius:8px;background:none;font-size:13px;text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .legend .value{margin-left:auto}
+    .legend .change{color:var(--muted)}
+    .legend.one{grid-template-columns:auto;justify-content:start}
+    .key{flex:none;width:20px;height:4px}
+
+    #chart{margin-top:8px;touch-action:pan-y;border-radius:8px}
+    #chart svg{display:block;width:100%}
+    #chart text{fill:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+    .grid{stroke:var(--line)}
+    .zero{stroke:#475569}
+    .cross{stroke:var(--muted);stroke-dasharray:3 3}
+    .price{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+    .dot{stroke:var(--card);stroke-width:2}
+    .message{display:grid;place-items:center;min-height:280px;padding:16px;text-align:center;color:var(--muted)}
+    .footer{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+
+    @media (max-width:640px){
+      .container{margin:12px auto;padding:0 8px}
+      .panel{padding:12px}
+      .picker,.ranges{width:100%}
+      .ranges button{flex:1;padding:8px 4px}
+      .legend{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+      .legend button{gap:5px;padding:3px 0;font-size:12px}
+      .legend .key{width:14px}
+    }
   </style>
 </head>
 <body>
   <header>
-    <h1>PNGX Candlestick Charts</h1>
-    <div><a href="https://www.pngx.com.pg/" target="_blank" rel="noreferrer">Data: PNGX Markets</a></div>
+    <h1>PNGX Price &amp; Volume Viewer</h1>
+    <a href="https://www.pngx.com.pg/" target="_blank" rel="noreferrer">Data: PNGX Markets</a>
   </header>
 
-  <div class="container">
+  <main class="container">
     <div class="panel">
       <div class="controls">
-        <div>
-          <label for="symbol">Symbol</label>
-          <select id="symbol" size="1">
-            <option value="">Select Stock</option>
-            <option value="BSP">BSP</option>
-            <option value="CCP">CCP</option>
-            <option value="CGA">CGA</option>
-            <option value="CPL">CPL</option>
-            <option value="KAM">KAM</option>
-            <option value="KSL">KSL</option>
-            <option value="NEM">NEM</option>
-            <option value="NGP">NGP</option>
-            <option value="NIU">NIU</option>
-            <option value="SST">SST</option>
-            <option value="STO">STO</option>
-          </select>
-        </div>
-        <div>
-          <label for="start">Start date</label>
-          <input type="date" id="start" />
-        </div>
-        <div>
-          <label for="end">End date</label>
-          <input type="date" id="end" />
-        </div>
-        <div>
-          <button id="load" class="primary">Load chart</button>
-        </div>
+        <details class="picker" id="picker">
+          <summary id="picked">Symbols</summary>
+          <div class="menu">
+            <div class="bulk">
+              <button type="button" id="all">Select all</button>
+              <button type="button" id="none">Clear</button>
+            </div>
+            <div id="options"></div>
+          </div>
+        </details>
+        <div class="ranges" id="ranges" role="group" aria-label="Time range"></div>
       </div>
-      <div id="status"></div>
-      <div id="chart"></div>
-      <div class="footer">
+
+      <h2 id="title"></h2>
+      <div class="muted" id="when" aria-live="polite"></div>
+      <ul class="legend" id="legend"></ul>
+      <div id="chart"><div class="message">Loading prices…</div></div>
+      <div class="muted" id="note"></div>
+
+      <div class="footer muted">
         Site created by Neo Malesa. Daily prices from the
         <a href="https://www.pngx.com.pg/" target="_blank" rel="noreferrer">PNG National Stock Exchange (PNGX)</a>,
         collected after each trading day by an automated job in this site's repository.
-        <span id="updated"></span>
+        <span id="through"></span>
         Inspired by the <a href="https://github.com/chrisaugu/pngx-api" target="_blank" rel="noreferrer">NUKU API</a>
         by <a href="https://github.com/chrisaugu" target="_blank" rel="noreferrer">Christian Augustyn</a>. No warranties.
       </div>
     </div>
-  </div>
+  </main>
 
   <script>
-    // Price data lives next to this page in data/{SYMBOL}.json and is refreshed
-    // by .github/workflows/update-data.yml. Rows: [date, open, high, low, close, volume].
-    const DATA_DIR = 'data';
+    // data/pngx.json: { SYMBOL: [[date, close, volume], ...] }, oldest first.
+    // It is fetched once; everything after that happens in memory.
+    const $ = (id) => document.getElementById(id);
+    const chartEl = $('chart');
 
-    const selSymbol = document.getElementById('symbol');
-    const inpStart  = document.getElementById('start');
-    const inpEnd    = document.getElementById('end');
-    const btnLoad   = document.getElementById('load');
-    const statusEl  = document.getElementById('status');
-    const chartEl   = document.getElementById('chart');
-    const updatedEl = document.getElementById('updated');
+    // The first 8 colours are drawn solid and the rest dashed, because more
+    // than 8 lines can't be told apart by colour alone.
+    const COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263',
+                    '#2f9fd0', '#93991a', '#bb62dd', '#b87a45'];
+    const RANGES = { '1M': 1, '3M': 3, '1Y': 12, ALL: Infinity }; // months
 
-    // Local calendar date as YYYY-MM-DD (toISOString would shift it to UTC).
-    const fmt = (d)=> `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-    function setStatus(msg){ statusEl.textContent = msg || ''; }
+    let data = {}, symbols = [], latest = '';
+    let selected = new Set(), range = '1M';
+    let view = null; // what is on the chart now, for the readout
 
-    (function initDates(){
-      const end = new Date();
-      const start = new Date();
-      start.setDate(end.getDate() - 30);
-      inpStart.value = fmt(start);
-      inpEnd.value   = fmt(end);
-    })();
-
-    // Each symbol's files are fetched once per page view: the daily file
-    // (data/{SYM}.json) and, if present, history recovered from the Wayback
-    // Machine (data/history/{SYM}.json). History rows may have null
-    // open/high/low when the archived source only showed a close.
-    const cache = new Map();
-    function fetchRows(path){
-      return fetch(path, { cache: 'no-cache' })
-        .then(r => {
-          if (r.status === 404) return null;
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.json();
-        })
-        .then(d => (d && Array.isArray(d.rows)) ? d.rows : null);
+    // --- Helpers -----------------------------------------------------------
+    const color = (sym) => COLORS[symbols.indexOf(sym) % COLORS.length];
+    const dash = (sym) => (symbols.indexOf(sym) % COLORS.length < 8 ? 'none' : '6 4');
+    const time = (iso) => Date.parse(iso + 'T00:00:00Z');
+    const dateFormat = (options) => {
+      const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options });
+      return (t) => f.format(typeof t === 'string' ? time(t) : t);
+    };
+    const fullDate = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' });
+    const dayMonth = dateFormat({ day: 'numeric', month: 'short' });
+    const monthYear = dateFormat({ month: 'short', year: 'numeric' });
+    const kina = (v) => v.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+    const count = (v) => v.toLocaleString('en');
+    const compact = (v) => v.toLocaleString('en', { notation: 'compact', maximumFractionDigits: 1 });
+    function percent(v, digits = 2) {
+      const s = Math.abs(v).toFixed(digits);
+      return (Number(s) === 0 ? '' : v < 0 ? '−' : '+') + s + '%';
     }
-    function loadSymbol(symbol){
-      if (!cache.has(symbol)) {
-        const s = encodeURIComponent(symbol);
-        const p = Promise.all([
-          fetchRows(`${DATA_DIR}/${s}.json`),
-          fetchRows(`${DATA_DIR}/history/${s}.json`).catch(() => null), // history is optional
-        ]).then(([live, hist]) => {
-          if (!hist) return live;
-          const byDate = new Map(hist.map(r => [r[0], r]));
-          for (const r of live || []) byDate.set(r[0], r); // the daily file wins on the same date
-          return [...byDate.values()].sort((a, b) => a[0].localeCompare(b[0]));
-        });
-        p.catch(() => cache.delete(symbol)); // let a failed load be retried
-        cache.set(symbol, p);
+
+    function el(tag, props = {}, ...children) {
+      const e = Object.assign(document.createElement(tag), props);
+      e.append(...children);
+      return e;
+    }
+    function svg(tag, attrs = {}, text) {
+      const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (text !== undefined) e.textContent = text;
+      return e;
+    }
+    function lineKey(sym) {
+      const s = svg('svg', { class: 'key', viewBox: '0 0 20 4', 'aria-hidden': 'true' });
+      s.append(svg('line', { x1: 0, x2: 20, y1: 2, y2: 2, stroke: color(sym), 'stroke-width': 3, 'stroke-dasharray': dash(sym) }));
+      return s;
+    }
+
+    // First date of the range, counted back from the newest date in the data.
+    function rangeStart() {
+      const months = RANGES[range];
+      if (months === Infinity) return '';
+      const d = new Date(time(latest)), day = d.getUTCDate();
+      d.setUTCDate(1);
+      d.setUTCMonth(d.getUTCMonth() - months);
+      const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+      d.setUTCDate(Math.min(day, lastDay));
+      return d.toISOString().slice(0, 10);
+    }
+
+    // Round tick values covering lo..hi.
+    function ticks(lo, hi, about) {
+      const raw = (hi - lo) / about, mag = 10 ** Math.floor(Math.log10(raw));
+      const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+      const values = [];
+      for (let i = Math.ceil(lo / step); i * step <= hi; i++) values.push(i * step);
+      const digits = [0, 1, 2, 3, 4].find((n) => Math.abs(step * 10 ** n - Math.round(step * 10 ** n)) < 1e-6) ?? 4;
+      return { values, digits };
+    }
+
+    // Days for short spans, first-of-month dates for longer ones.
+    function dateTicks(dates, x, width) {
+      const t0 = time(dates[0]), t1 = time(dates.at(-1)), out = [];
+      if (t1 - t0 < 75 * 864e5) {
+        for (const d of dates) if (!out.length || x(time(d)) - out.at(-1).x >= 64) out.push({ x: x(time(d)), label: dayMonth(d) });
+        return out;
       }
-      return cache.get(symbol);
+      const a = new Date(t0), months = (t1 - t0) / (30.4 * 864e5);
+      const step = [1, 2, 3, 6, 12, 24, 60, 120].find((s) => months / s <= width / 80) ?? 240;
+      for (let m = a.getUTCFullYear() * 12 + a.getUTCMonth(); ; m++) {
+        const t = Date.UTC(Math.floor(m / 12), m % 12, 1);
+        if (t > t1) return out;
+        if (t >= t0 && m % step === 0) out.push({ x: x(t), label: monthYear(t) });
+      }
     }
 
-    let chart;
-    function ensureChart(){
-      if(chart) return chart;
-      chart = new ApexCharts(chartEl, {
-        chart: { type: 'candlestick', height: 520, animations: { enabled: false }, toolbar: { show: true }, background: 'transparent' },
-        theme: { mode: 'dark' },
-        series: [{ name: 'OHLC', type: 'candlestick', data: [] }, { name: 'Close only', type: 'line', data: [] }],
-        stroke: { width: [1, 2], curve: 'straight', colors: [undefined, '#fbbf24'] },
-        colors: ['#22d3ee', '#fbbf24'],
-        markers: { size: [0, 3] },
-        xaxis: { type: 'datetime' },
-        yaxis: { tooltip: { enabled: true }, labels: { formatter: v => v == null ? '' : v.toFixed(2) } },
-        noData: { text: 'No data' },
-        tooltip: { shared: false }
+    // --- Drawing -----------------------------------------------------------
+    function message(text) {
+      view = null;
+      $('title').textContent = $('when').textContent = $('note').textContent = '';
+      $('legend').replaceChildren();
+      chartEl.replaceChildren(el('div', { className: 'message', textContent: text }));
+      chartEl.removeAttribute('tabindex');
+    }
+
+    function draw() {
+      const shown = symbols.filter((s) => selected.has(s));
+      if (!shown.length) return message('No symbols selected. Pick one or more from the list above.');
+
+      const from = rangeStart(), single = shown.length === 1;
+      const series = shown.map((sym) => {
+        const rows = data[sym].filter((r) => r[0] >= from);
+        const base = rows[0]?.[1];
+        return {
+          sym, rows, byDate: new Map(rows.map((r) => [r[0], r])),
+          value: single ? (r) => r[1] : (r) => (r[1] / base - 1) * 100,
+          change: (r) => (r[1] / base - 1) * 100,
+        };
       });
-      chart.render();
-      return chart;
+      const dates = [...new Set(series.flatMap((s) => s.rows.map((r) => r[0])))].sort();
+      if (!dates.length) return message(`No ${shown.join(', ')} prices in this range.`);
+
+      // Layout, in CSS pixels
+      const W = chartEl.clientWidth, H = Math.round(Math.max(280, Math.min(440, W * 0.5)));
+      const left = 52, right = W - 22, top = 14, bottom = H - 26;
+      const inset = single ? 20 : 8; // keeps the outermost volume bars inside the axes
+      const priceBottom = single ? bottom - Math.round((bottom - top) * 0.26) : bottom;
+
+      const t0 = time(dates[0]), t1 = time(dates.at(-1));
+      const x = (t) => (t1 > t0 ? left + inset + (t - t0) / (t1 - t0) * (right - left - 2 * inset) : (left + right) / 2);
+      let lo = Infinity, hi = -Infinity;
+      for (const s of series) for (const r of s.rows) { const v = s.value(r); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      const pad = hi - lo > 1e-9 ? (hi - lo) * 0.08 : single ? hi * 0.05 : 1; // flat prices still need some height
+      lo -= pad; hi += pad;
+      const y = (v) => priceBottom - (v - lo) / (hi - lo) * (priceBottom - top);
+
+      const root = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' });
+      const { values, digits } = ticks(lo, hi, 5);
+      for (const v of values) {
+        const zero = !single && Math.abs(v) < 1e-9;
+        root.append(svg('line', { class: zero ? 'zero' : 'grid', x1: left, x2: right, y1: y(v), y2: y(v) }),
+          svg('text', { x: left - 8, y: y(v) + 4, 'text-anchor': 'end' }, single ? v.toFixed(Math.max(2, digits)) : percent(v, digits)));
+      }
+      for (const t of dateTicks(dates, x, right - left)) root.append(svg('text', { x: t.x, y: H - 8, 'text-anchor': 'middle' }, t.label));
+
+      if (single) {
+        const { rows, sym } = series[0], volTop = priceBottom + 18;
+        const max = Math.max(...rows.map((r) => r[2]));
+        const w = Math.max(1, Math.min(24, (right - left) / rows.length * 0.6));
+        root.append(svg('line', { class: 'zero', x1: left, x2: right, y1: bottom, y2: bottom }),
+          svg('text', { x: left - 8, y: bottom + 1, 'text-anchor': 'end' }, 'Vol'));
+        if (max) root.append(svg('text', { x: left - 8, y: volTop + 8, 'text-anchor': 'end' }, compact(max)));
+        for (const [d, , vol] of rows) {
+          // No trades: a flat grey marker on the baseline instead of a bar.
+          const h = vol ? Math.max(2, vol / max * (bottom - volTop)) : 2;
+          root.append(svg('rect', { class: vol ? 'bar' : 'no-trades', x: x(time(d)) - w / 2, y: bottom - h, width: w, height: h,
+            rx: vol ? Math.min(3, w / 4) : 0, fill: vol ? color(sym) : '#64748b', 'fill-opacity': vol ? 0.65 : 1 }));
+        }
+      }
+
+      const hover = svg('g', { visibility: 'hidden' });
+      const cross = svg('line', { class: 'cross', y1: top, y2: bottom });
+      hover.append(cross);
+      for (const s of series) {
+        const points = s.rows.map((r) => `${x(time(r[0])).toFixed(1)},${y(s.value(r)).toFixed(1)}`);
+        root.append(svg('path', { class: 'price', d: points.length ? 'M' + points.join('L') : '', stroke: color(s.sym), 'stroke-dasharray': dash(s.sym), 'data-symbol': s.sym }));
+        if (points.length === 1) {
+          const [cx, cy] = points[0].split(',');
+          root.append(svg('circle', { class: 'dot', cx, cy, r: 5, fill: color(s.sym) }));
+        }
+        s.dot = svg('circle', { class: 'dot', r: 5, fill: color(s.sym) });
+        hover.append(s.dot);
+      }
+      root.append(hover);
+      chartEl.replaceChildren(root);
+
+      // Text around the chart
+      const span = dates.length > 1 ? `${fullDate(dates[0])} to ${fullDate(dates.at(-1))}` : fullDate(dates[0]);
+      $('title').textContent = single ? `${shown[0]}: closing price (PGK) and volume` : 'Price change since the start of the range';
+      const flat = single ? 0 : series.filter((s) => s.rows.length && s.rows.every((r) => r[1] === s.rows[0][1])).length;
+      $('note').textContent = flat > 1 ? `${flat} of these ${shown.length} symbols haven't changed price in this range, so their lines overlap at 0%.` : '';
+      chartEl.tabIndex = 0;
+      chartEl.setAttribute('role', 'group');
+      chartEl.setAttribute('aria-label', `Chart of ${shown.join(', ')}, ${span}. Use the left and right arrow keys to read each day.`);
+
+      $('legend').className = single ? 'legend one' : 'legend';
+      $('legend').replaceChildren(...series.map((s) => {
+        s.text = el('span', { className: 'value' });
+        const button = el('button', { type: 'button', title: `Show only ${s.sym}`, onclick: () => select([s.sym]) }, lineKey(s.sym), s.sym, s.text);
+        return el('li', {}, button);
+      }));
+      view = { single, series, dates, xs: dates.map((d) => x(time(d))), x, y, hover, cross, span, index: null };
+      readout(null);
     }
 
-    async function loadChart(){
-      const symbol = selSymbol.value;
-      let start    = inpStart.value;
-      let end      = inpEnd.value;
-
-      if(!symbol){ setStatus('Please select a stock symbol.'); return; }
-      if(!start || !end){ setStatus('Please select a start and end date.'); return; }
-      if (start > end) { [start, end] = [end, start]; }
-
-      btnLoad.disabled = true; btnLoad.textContent = 'Loading…';
-      setStatus(`Loading data for ${symbol}…`);
-      try{
-        ensureChart();
-        const rows = await loadSymbol(symbol);
-        if (!rows || !rows.length) {
-          chart.updateSeries([{ name: symbol, type: 'candlestick', data: [] }, { name: `${symbol} close only`, type: 'line', data: [] }], true);
-          setStatus(`No data collected for ${symbol} yet.`);
-          return;
-        }
-        // ISO dates compare correctly as strings. Days with a full OHLC become
-        // candles; days whose source only gave a close are drawn as a line.
-        const inRange = rows.filter(r => r[0] >= start && r[0] <= end);
-        const isOhlc = r => r[1] != null && r[2] != null && r[3] != null;
-        const candles = inRange.filter(isOhlc)
-          .map(([d, o, h, l, c]) => ({ x: Date.parse(d + 'T00:00:00Z'), y: [o, h, l, c] }));
-        const closes = inRange.filter(r => !isOhlc(r))
-          .map(([d, , , , c]) => ({ x: Date.parse(d + 'T00:00:00Z'), y: c }));
-        const series = inRange;
-        const first = rows[0][0], last = rows[rows.length - 1][0];
-        chart.updateSeries([{ name: symbol, type: 'candlestick', data: candles },
-                            { name: `${symbol} close only`, type: 'line', color: '#fbbf24', data: closes }], true);
-        if (!series.length) {
-          setStatus(`No ${symbol} candles between ${start} and ${end}. Data available ${first} → ${last}.`);
-        } else {
-          setStatus(`${symbol} · ${start} → ${end} · ${candles.length} candles` + (closes.length ? ` + ${closes.length} close-only days` : '') + ` · data through ${last}`);
-        }
-      }catch(err){
-        console.error(err);
-        setStatus(`Could not load ${symbol} data (${err.message}).`);
-      } finally {
-        btnLoad.disabled = false; btnLoad.textContent = 'Load chart';
+    // The legend doubles as the readout: values for the pointed-at day, or
+    // each symbol's latest close when no day is pointed at.
+    function readout(index) {
+      if (!view) return;
+      const { single, series, dates, x, y, hover, cross, span } = view;
+      view.index = index;
+      const date = dates[index];
+      $('when').textContent = date ? fullDate(date) : `${span}, latest close shown`;
+      hover.setAttribute('visibility', date ? 'visible' : 'hidden');
+      if (date) for (const k of ['x1', 'x2']) cross.setAttribute(k, x(time(date)));
+      for (const s of series) {
+        const r = date ? s.byDate.get(date) : data[s.sym].at(-1);
+        const inRange = r && s.byDate.has(r[0]);
+        const change = inRange ? s.change(r) : null;
+        s.text.textContent = r ? kina(r[1]) : '–';
+        if (inRange) s.text.append(el('span', { className: 'change', textContent: ' ' + percent(change, Math.abs(change) < 10 ? 2 : 1) }));
+        if (single && r) s.text.append(` · volume ${count(r[2])}`);
+        s.dot.setAttribute('visibility', date && r ? 'inherit' : 'hidden');
+        if (date && r) { s.dot.setAttribute('cx', x(time(date))); s.dot.setAttribute('cy', y(s.value(r))); }
       }
     }
 
-    // Show when the data was last refreshed.
-    fetch(`${DATA_DIR}/index.json`, { cache: 'no-cache' })
-      .then(r => r.ok ? r.json() : null)
-      .then(m => {
-        if (m && m.updated) updatedEl.textContent = `Last updated ${new Date(m.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}.`;
-      })
-      .catch(() => {});
+    // --- Controls ----------------------------------------------------------
+    function select(list) {
+      selected = new Set(list);
+      update();
+    }
 
-    btnLoad.addEventListener('click', loadChart);
-    selSymbol.addEventListener('change', ()=> { if (selSymbol.value) loadChart(); });
-    // Enter triggers a load, but not while the user is editing the date inputs.
-    window.addEventListener('keydown', (e)=>{
-      if (e.key !== 'Enter') return;
-      if (e.target === inpStart || e.target === inpEnd) return;
-      loadChart();
-    });
+    function update() {
+      const n = selected.size;
+      $('picked').textContent = n === symbols.length ? `All symbols (${n})` : n === 1 ? [...selected][0] : n ? `${n} of ${symbols.length} symbols` : 'No symbols';
+      for (const box of $('options').querySelectorAll('input')) box.checked = selected.has(box.value);
+      for (const b of $('ranges').children) b.setAttribute('aria-pressed', b.textContent === range);
+      draw();
+    }
+
+    function buildControls() {
+      $('options').replaceChildren(...symbols.map((sym) => {
+        const box = el('input', { type: 'checkbox', value: sym, ariaLabel: `Show ${sym}`, onchange: () => {
+          if (box.checked) selected.add(sym); else selected.delete(sym);
+          update();
+        } });
+        const only = el('button', { type: 'button', title: `Show only ${sym}`, onclick: () => select([sym]) }, lineKey(sym), sym);
+        return el('div', { className: 'option' }, el('label', {}, box), only);
+      }));
+      $('ranges').replaceChildren(...Object.keys(RANGES).map((name) =>
+        el('button', { type: 'button', textContent: name, onclick: () => { range = name; update(); } })));
+      $('all').onclick = () => select(symbols);
+      $('none').onclick = () => select([]);
+
+      const picker = $('picker');
+      document.addEventListener('pointerdown', (e) => { if (!picker.contains(e.target)) picker.open = false; });
+      picker.addEventListener('keydown', (e) => { if (e.key === 'Escape') { picker.open = false; $('picked').focus(); } });
+
+      const point = (e) => {
+        if (!view) return;
+        const px = e.clientX - chartEl.getBoundingClientRect().left;
+        let best = 0;
+        view.xs.forEach((v, i) => { if (Math.abs(v - px) < Math.abs(view.xs[best] - px)) best = i; });
+        if (best !== view.index) readout(best);
+      };
+      chartEl.addEventListener('pointermove', point);
+      chartEl.addEventListener('pointerdown', point);
+      // After a tap, keep showing that day; a mouse leaving the chart resets it.
+      chartEl.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') readout(null); });
+      chartEl.addEventListener('keydown', (e) => {
+        if (!view) return;
+        const last = view.dates.length - 1, i = view.index;
+        if (e.key === 'ArrowLeft') readout(i === null ? last : Math.max(0, i - 1));
+        else if (e.key === 'ArrowRight') readout(i === null ? 0 : Math.min(last, i + 1));
+        else if (e.key === 'Escape') readout(null);
+        else return;
+        e.preventDefault();
+      });
+
+      let width = chartEl.clientWidth;
+      new ResizeObserver(() => {
+        if (chartEl.clientWidth === width) return;
+        width = chartEl.clientWidth;
+        if (view) draw();
+      }).observe(chartEl);
+    }
+
+    async function start() {
+      try {
+        const res = await fetch('data/pngx.json', { cache: 'no-cache' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
+      } catch (err) {
+        return message(`Could not load the price data (${err.message}). Please reload the page to try again.`);
+      }
+      symbols = Object.keys(data).filter((s) => data[s].length).sort();
+      if (!symbols.length) return message('No prices collected yet.');
+      latest = symbols.map((s) => data[s].at(-1)[0]).sort().at(-1);
+      $('through').textContent = `Prices up to ${fullDate(latest)}.`;
+      buildControls();
+      select(symbols);
+    }
+    start();
   </script>
 </body>
 </html>
