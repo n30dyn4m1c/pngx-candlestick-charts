@@ -3,16 +3,16 @@
 _Claude Code keeps this file updated. Read it first in every session. The root `TODO.md` belongs to the Wayback work, so leave that one alone._
 
 ## Status
-**Current milestone:** M1
-**Last updated:** 2026-12-24 (plan written, no code changed)
+**Current milestone:** M2
+**Last updated:** 2026-12-24 (M1 done)
 **Blockers / questions for the user:** none
 
 ## Milestones
 ### M1: Data and scraper
-- [ ] Migrate `data/{SYMBOL}.json` to `data/pngx.json` with a throwaway script
-- [ ] Verify: comparison script finds every old row, sorted, no duplicates. Then delete the old files and `data/index.json`
-- [ ] Rewrite `scripts/update-data.mjs` and its tests (SPECS.md requirement 2)
-- [ ] Verify: tests pass, stub-`curl` runs behave as specified, one real run exits 0
+- [x] Migrate `data/{SYMBOL}.json` to `data/pngx.json` with a throwaway script
+- [x] Verify: comparison script finds every old row, sorted, no duplicates. Then delete the old files and `data/index.json`
+- [x] Rewrite `scripts/update-data.mjs` and its tests (SPECS.md requirement 2)
+- [x] Verify: tests pass, stub-`curl` runs behave as specified, one real run exits 0
 
 ### M2: Workflow
 - [ ] Update `.github/workflows/update-data.yml`, leaving the `cron:` lines unchanged
@@ -39,6 +39,8 @@ _Claude Code keeps this file updated. Read it first in every session. The root `
 ## Progress log
 <!-- One short entry per work block: what was done, what was verified, what's next. Newest at the bottom. -->
 - 2026-12-24: Plan written from the handoff after checking the repo, PNGX's live CSVs and recent Action logs.
+- 2026-12-24: M1 done. 50 of 50 old rows migrated; 8 tests pass; stub-curl runs (partial, retry, repeat, corrupt, missing) behave as specified; real run exit 0. Next: M2.
 
 ## Decisions
 <!-- Non-obvious choices made during the run, each with a one-line reason. -->
+- An unreadable row fails that whole symbol. Reason: a changed file format should be noticed, and the last 3 days stay online to retry.
