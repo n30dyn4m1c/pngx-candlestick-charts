@@ -1,26 +1,18 @@
-# 📈 PNGX Candlestick Chart Viewer
+# 📈 PNGX Price & Volume Viewer
 
-A lightweight web app that renders interactive candlestick charts for PNGX-listed equities. Designed for PNG investors, traders, and market watchers who want quick, browser-based access to recent stock data without installing software.
-
----
-
-## 🧰 Tech Stack
-
-- **Frontend**: Single-file HTML (inline CSS + JS)
-- **Charts**: ApexCharts (candlestick)
-- **Data Source**: Daily CSV files published by [PNGX Markets](https://www.pngx.com.pg/), collected by a GitHub Action
-- **Hosting**: GitHub Pages
+A lightweight web page that compares the share prices of PNGX-listed companies and shows each one's closing price and traded volume. Made for PNG investors, traders and market watchers who want a quick look at the market from any browser or phone.
 
 ---
 
 ## 🚀 Key Features
 
-- ✅ Static dropdown of PNGX symbols
-- ✅ Date pickers (default last 30 days)
-- ✅ No third-party API at runtime: price data is served from this repo, same-origin, so there are no CORS issues, cold starts or outages to work around
-- ✅ Daily automated data refresh after the PNGX close, with history kept in git
-- ✅ Thinly traded days (no trades) render as flat candles at the close price
-- ⚠️ Candles span open → close only. PNGX's High/Low columns aren't the day's range (they repeat across days and show a spread even with zero volume), so they're ignored and PNGX publishes no other intraday range
+- **Compare symbols**: all symbols on one chart, as % change since the start of the chosen range. Tick or untick them in the dropdown, or click a ticker to see only that one.
+- **Single symbol**: closing price in PGK with volume bars. Days without trades get a flat grey marker.
+- **Ranges**: 1M, 3M, 1Y or ALL, counted back from the newest date in the data.
+- **Daily readout**: hover, tap or use the arrow keys to read the values for one day.
+- **Fast and self-contained**: one HTML file and one data file, with no libraries, build step or third-party requests.
+
+The chart uses closing prices because PNGX publishes no reliable High and Low for the day.
 
 ---
 
@@ -28,18 +20,30 @@ A lightweight web app that renders interactive candlestick charts for PNGX-liste
 
 ```
 PNGX (www.pngx.com.pg/data/{SYMBOL}.csv)
-        │  19:23 after each trading day, and again 07:47 next morning (PNG time)
+        │  scheduled for 19:23 after each trading day, and 07:47 next morning (PNG time)
         ▼
 GitHub Action: scripts/update-data.mjs
-        │  parses CSV, merges with existing history, commits if changed
+        │  checks each CSV, merges it with the history, commits if changed
         ▼
-data/{SYMBOL}.json + data/index.json  ──►  GitHub Pages  ──►  index.html
+data/pngx.json  ──►  GitHub Pages  ──►  index.html (inline SVG chart)
 ```
 
-1. `.github/workflows/update-data.yml` runs after each trading day's close, again the next morning, and on demand.
-2. It downloads each symbol's CSV from PNGX with `curl` (PNGX drops connections from Node's built-in `fetch`).
-3. **Each PNGX file contains only the latest trading day.** The run merges that day into `data/{SYMBOL}.json` (rows of `[date, open, high, low, close, volume]`), so the chart's history is only what these runs have collected since December 2026. A day that no run captures can't be recovered from PNGX later.
-4. The page loads `data/{SYMBOL}.json` and filters it to the selected dates.
+`data/pngx.json` holds every symbol's history as `[date, close, volume]` rows, oldest first:
+
+```json
+{
+  "BSP": [
+    ["2026-12-23", 27.8, 0],
+    ["2026-12-24", 27.8, 0]
+  ]
+}
+```
+
+**PNGX's files hold only the last few trading days** (three in December 2026). Each run merges all of them, so a missed run is made up by the next one, but a day missed for longer can't be recovered from PNGX. The history starts on 18 December 2026.
+
+### When a symbol can't be collected
+
+The run saves the symbols that worked, lists each failure with its reason in the log, and then **fails**, so GitHub can email you about it. It counts as a failure when PNGX returns an error, a web page instead of a CSV, a changed header, or a row that can't be read. A listing with a price of 0 (such as NIU) is logged as "no price published" and isn't a failure.
 
 ---
 
@@ -47,11 +51,13 @@ data/{SYMBOL}.json + data/index.json  ──►  GitHub Pages  ──►  index.
 
 | File | Description |
 |------|-------------|
-| `index.html` | UI, styling, JS, and chart code |
-| `data/` | Collected price data (written by the Action, don't edit by hand) |
-| `scripts/update-data.mjs` | Downloader / CSV parser (Node 18+, no dependencies) |
-| `scripts/update-data.test.mjs` | Parser tests: `node --test scripts/update-data.test.mjs` |
+| `index.html` | The whole page: layout, styling and chart |
+| `data/pngx.json` | Collected prices (written by the Action, don't edit by hand) |
+| `scripts/update-data.mjs` | Downloads and merges the prices (Node 18+ and `curl`, no packages) |
+| `scripts/update-data.test.mjs` | Tests for reading and merging the data |
 | `.github/workflows/update-data.yml` | Scheduled data refresh |
+
+`wayback/`, `SPECS.md`, `TODO.md` and `COVERAGE.md` belong to a separate effort to recover older prices from the Wayback Machine. The page doesn't use them yet.
 
 ---
 
@@ -59,25 +65,23 @@ data/{SYMBOL}.json + data/index.json  ──►  GitHub Pages  ──►  index.
 
 1. Settings → Pages → Deploy from branch → `main` / root.
 2. Settings → Actions → General → Workflow permissions → **Read and write permissions** (so the Action can commit data).
-3. Actions → **Update PNGX data** → **Run workflow** to collect the first batch now rather than waiting for the schedule.
-4. Open the Pages URL and select a stock.
+3. Actions → **Update PNGX data** → **Run workflow** to collect prices now rather than waiting for the schedule.
+4. Open the Pages URL.
 
-### If the Action can't download from PNGX
+### If a run fails
 
-Check the run log: each symbol reports whether it worked or why it failed (e.g. `HTTP 403`, `got an HTML page`, or `unrecognised CSV header: [...]`).
+Open the failed run and look for the `FAILED` lines.
 
-- **Blocked by PNGX**: download the CSVs in a normal browser from `https://www.pngx.com.pg/data/BSP.csv` (etc.), put them in a folder and run
-  `node scripts/update-data.mjs --from-dir path/to/folder`, then commit `data/`. Do this the same day: the files only hold the latest trading day.
-- **Header not recognised**: add the new column names to `COLUMN_ALIASES` in `scripts/update-data.mjs`.
-- **Schedule stopped**: GitHub disables scheduled workflows in repositories with no activity for 60 days. Re-enable it from the Actions tab.
+- **`got an HTML page`**: PNGX's bot filter blocked the download. The script already retries, and the next scheduled run usually catches up. If it keeps happening, start a run by hand before the missing day drops out of PNGX's files.
+- **`unexpected CSV header`** or **`unreadable row`**: PNGX changed its file format. Update `HEADER` or `parseCsv` in `scripts/update-data.mjs`.
+- **No runs at all**: GitHub disables scheduled workflows in repositories with no activity for 60 days. Re-enable it from the Actions tab.
 
 ### Run locally
 
 ```sh
-node scripts/update-data.mjs          # all symbols
-node scripts/update-data.mjs BSP KSL  # just these
-node scripts/update-data.mjs --rebuild  # re-apply candle rules to data/ (no download)
-python3 -m http.server                # then open http://localhost:8000
+node scripts/update-data.mjs                  # collect the latest prices
+node --test scripts/update-data.test.mjs      # run the tests
+python3 -m http.server                        # then open http://localhost:8000
 ```
 
 ---
