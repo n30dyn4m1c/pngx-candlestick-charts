@@ -1,0 +1,7 @@
+{
+ "url": "https://web.archive.org/cdx/search/cdx?url=www.pomsox.com.pg%2F%2A&output=json&fl=timestamp%2Coriginal%2Cmimetype%2Cstatuscode%2Cdigest%2Clength&collapse=digest&filter=statuscode%3A200&limit=50000&showResumeKey=true",
+ "status": 200,
+ "fetched": "2026-12-23T16:06:31Z",
+ "content_type": "application/json",
+ "length": 1922968
+}

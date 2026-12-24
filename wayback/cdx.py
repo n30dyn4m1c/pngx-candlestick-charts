@@ -17,6 +17,7 @@ INVENTORY_DIR = ROOT / "history" / "inventory"
 SOURCES = ["pngx.com.pg", "www.pngx.com.pg", "pomsox.com.pg", "www.pomsox.com.pg"]
 FIELDS = ["timestamp", "original", "mimetype", "statuscode", "digest", "length"]
 PAGE_LIMIT = 50000
+WWW_NOTE = ('\nThe www rows are 0 by design: the CDX API treats `www.` and the bare domain as the same URL, so the www queries return the same captures, and those are counted once, under the bare domain.\n')
 
 
 def cdx_url(host: str, page_key: str | None = None) -> str:
@@ -115,6 +116,7 @@ def write_summary(rows):
         lines.append(f"| {s} | " + " | ".join(map(str, counts)) + f" | {sum(counts)} |")
     tot = [sum(by.get((s, t), 0) for s in SOURCES) for t in types]
     lines.append("| **all** | " + " | ".join(map(str, tot)) + f" | {sum(tot)} |")
+    lines.append(WWW_NOTE)
     (INVENTORY_DIR / "SUMMARY.md").write_text("\n".join(lines) + "\n")
 
 

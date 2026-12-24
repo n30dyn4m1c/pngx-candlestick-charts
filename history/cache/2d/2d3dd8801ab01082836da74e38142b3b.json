@@ -1,0 +1,7 @@
+{
+ "url": "https://web.archive.org/cdx/search/cdx?url=pngx.com.pg%2F%2A&output=json&fl=timestamp%2Coriginal%2Cmimetype%2Cstatuscode%2Cdigest%2Clength&collapse=digest&filter=statuscode%3A200&limit=50000&showResumeKey=true&resumeKey=eJwdy0kOgzAMQNGrdIuEY8eoioRU9SwMIW0ZYhFH4fhQdn_xvoR6iGstWzgqLAK_FDeMfu39iNYQ3vXO-_L6qEpqEUsp5s_N9RkJOKcFZI_TVyHL2KmHLoecFJiswwcTMzli65qndSeUwSTw",
+ "status": 200,
+ "fetched": "2026-12-23T16:05:38Z",
+ "content_type": "application/json",
+ "length": 7344007
+}
