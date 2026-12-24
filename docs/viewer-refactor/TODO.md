@@ -1,0 +1,44 @@
+# TODO: PNGX Price & Volume Viewer refactor
+
+_Claude Code keeps this file updated. Read it first in every session. The root `TODO.md` belongs to the Wayback work, so leave that one alone._
+
+## Status
+**Current milestone:** M1
+**Last updated:** 2026-12-24 (plan written, no code changed)
+**Blockers / questions for the user:** none
+
+## Milestones
+### M1: Data and scraper
+- [ ] Migrate `data/{SYMBOL}.json` to `data/pngx.json` with a throwaway script
+- [ ] Verify: comparison script finds every old row, sorted, no duplicates. Then delete the old files and `data/index.json`
+- [ ] Rewrite `scripts/update-data.mjs` and its tests (SPECS.md requirement 2)
+- [ ] Verify: tests pass, stub-`curl` runs behave as specified, one real run exits 0
+
+### M2: Workflow
+- [ ] Update `.github/workflows/update-data.yml`, leaving the `cron:` lines unchanged
+- [ ] Push the branch and update the PR
+- [ ] Verify: a run dispatched on the branch passes. Pull any data commit it made
+
+### M3: Page
+- [ ] Rebuild `index.html`: data load, selector, ranges, legend
+- [ ] SVG chart: % comparison view, single-symbol view with volume, readout
+- [ ] Empty, error, flat-price and single-point states
+- [ ] Verify: browser checks from SPECS.md on real and synthetic data at 1280 px and 360 px, screenshots looked at
+
+### M4: README
+- [ ] Rewrite to match (SPECS.md requirement 5)
+- [ ] Verify: search the repo outside `wayback/` and the root Wayback files for leftover mentions of ApexCharts, `--rebuild`, `--from-dir`, `COLUMN_ALIASES` and `index.json`
+
+### M5: Merge
+- [ ] Merge current `origin/main` into the branch. The daily job may have added rows to the old files: migrate them again, delete the files again, rerun the comparison
+- [ ] Verify: every "Definition of done" item before the merge, with results in the PR description
+- [ ] Remove `docs/viewer-refactor/` in the last commit
+- [ ] Merge the PR with a merge commit
+- [ ] Verify: the Pages deployment on `main` succeeded
+
+## Progress log
+<!-- One short entry per work block: what was done, what was verified, what's next. Newest at the bottom. -->
+- 2026-12-24: Plan written from the handoff after checking the repo, PNGX's live CSVs and recent Action logs.
+
+## Decisions
+<!-- Non-obvious choices made during the run, each with a one-line reason. -->
