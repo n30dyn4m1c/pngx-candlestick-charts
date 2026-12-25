@@ -19,25 +19,29 @@
     .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
     .muted{color:var(--muted);font-size:12px;line-height:1.4}
 
-    .controls{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between}
-    .ranges{display:flex;gap:6px}
-    .ranges button,.picker summary,.bulk button{min-height:40px;padding:8px 14px;border:1px solid var(--border);border-radius:10px;background:var(--field)}
-    .ranges button[aria-pressed=true]{background:#0ea5e9;border-color:#0ea5e9;color:#001018;font-weight:600}
+    .controls{display:flex;flex-wrap:wrap;gap:12px}
+    .choice{display:flex;gap:6px}
+    #ranges{margin-left:auto}
+    .choice button,.picker summary,.bulk button{min-height:40px;padding:8px 14px;border:1px solid var(--border);border-radius:10px;background:var(--field)}
+    .choice button[aria-pressed=true]{background:#0ea5e9;border-color:#0ea5e9;color:#001018;font-weight:600}
     .picker{position:relative;min-width:210px}
     .picker summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:10px;align-items:center}
     .picker summary::-webkit-details-marker{display:none}
     .picker summary::after{content:"▾";color:var(--muted)}
-    .menu{position:absolute;z-index:1;top:calc(100% + 6px);left:0;width:100%;max-height:min(70vh,480px);overflow:auto;padding:8px;background:var(--field);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px #0008}
+    .menu{position:absolute;z-index:1;top:calc(100% + 6px);left:0;width:100%;min-width:300px;max-height:min(70vh,480px);overflow:auto;padding:8px;background:var(--field);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px #0008}
     .bulk{display:flex;gap:6px;margin-bottom:6px}
     .bulk button{flex:1;padding:8px 6px;font-size:13px}
     .option{display:flex;align-items:center}
     .option label{display:grid;place-items:center;width:40px;height:40px;cursor:pointer}
     .option input{width:18px;height:18px;margin:0;accent-color:#0ea5e9;cursor:pointer}
-    .option button{flex:1;display:flex;align-items:center;gap:10px;height:40px;padding:0 8px;border:0;border-radius:8px;background:none;text-align:left}
+    .option button{flex:1;display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 8px;border:0;border-radius:8px;background:none;text-align:left}
     .option button:hover,.legend button:hover{background:#1e293b}
 
-    .legend{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:0 12px}
-    .legend button{display:flex;align-items:center;gap:8px;width:100%;min-height:28px;padding:3px 6px;border:0;border-radius:8px;background:none;font-size:13px;text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .legend{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:0 12px}
+    .legend button{display:flex;align-items:center;gap:8px;width:100%;min-height:28px;padding:4px 6px;border:0;border-radius:8px;background:none;font-size:13px;text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .name{display:block;white-space:normal;color:var(--muted);font-size:11px;line-height:1.3}
+    .legend .entry{flex:1;min-width:0}
+    .legend .row{display:flex;gap:8px}
     .legend .value{margin-left:auto}
     .legend .change{color:var(--muted)}
     .legend.one{grid-template-columns:auto;justify-content:start}
@@ -57,10 +61,11 @@
     @media (max-width:640px){
       .container{margin:12px auto;padding:0 8px}
       .panel{padding:12px}
-      .picker,.ranges{width:100%}
-      .ranges button{flex:1;padding:8px 4px}
+      .picker{flex:1;min-width:0}
+      #ranges{width:100%}
+      #ranges button{flex:1;padding:8px 4px}
       .legend{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
-      .legend button{gap:5px;padding:3px 0;font-size:12px}
+      .legend button{gap:5px;padding:4px 0;font-size:12px}
       .legend .key{width:14px}
     }
   </style>
@@ -84,7 +89,8 @@
             <div id="options"></div>
           </div>
         </details>
-        <div class="ranges" id="ranges" role="group" aria-label="Time range"></div>
+        <div class="choice" id="views" role="group" aria-label="Show prices as"></div>
+        <div class="choice" id="ranges" role="group" aria-label="Time range"></div>
       </div>
 
       <h2 id="title"></h2>
@@ -98,8 +104,7 @@
         <a href="https://www.pngx.com.pg/" target="_blank" rel="noreferrer">PNG National Stock Exchange (PNGX)</a>,
         collected after each trading day by an automated job in this site's repository.
         <span id="through"></span>
-        Inspired by the <a href="https://github.com/chrisaugu/pngx-api" target="_blank" rel="noreferrer">NUKU API</a>
-        by <a href="https://github.com/chrisaugu" target="_blank" rel="noreferrer">Christian Augustyn</a>. No warranties.
+        No warranties.
       </div>
     </div>
   </main>
@@ -110,19 +115,39 @@
     const $ = (id) => document.getElementById(id);
     const chartEl = $('chart');
 
-    // The first 8 colours are drawn solid and the rest dashed, because more
-    // than 8 lines can't be told apart by colour alone.
+    // The first 8 lines are solid and the next 4 dashed, because more than 8
+    // can't be told apart by colour alone. Beyond 12, colours repeat, dotted.
     const COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263',
                     '#2f9fd0', '#93991a', '#bb62dd', '#b87a45'];
     const RANGES = { '1M': 1, '3M': 3, '1Y': 12, ALL: Infinity }; // months
+    const VIEWS = { PGK: 'Price in PGK', '%': 'Percentage change' };
+
+    // Names as PNGX uses them. A symbol missing here shows its ticker only.
+    const NAMES = {
+      ADY: 'Adyton Resources Corporation',
+      BSP: 'BSP Financial Group Limited',
+      CCP: 'Credit Corporation (PNG) Limited',
+      CGA: 'PNG Air Limited',
+      CPL: 'CPL Group',
+      KAM: 'Kina Asset Management Limited',
+      KSL: 'Kina Securities Limited',
+      NEM: 'Newmont Corporation',
+      NGP: 'NGIP Agmark Limited',
+      NIU: 'Niuminco Group Limited',
+      PLC: 'Pacific Lime and Cement Limited',
+      SST: 'Steamships Trading Company Limited',
+      STO: 'Santos Limited',
+    };
 
     let data = {}, symbols = [], latest = '';
-    let selected = new Set(), range = '1M';
+    let selected = new Set(), range = '1M', viewAs = 'PGK';
     let view = null; // what is on the chart now, for the readout
 
     // --- Helpers -----------------------------------------------------------
     const color = (sym) => COLORS[symbols.indexOf(sym) % COLORS.length];
-    const dash = (sym) => (symbols.indexOf(sym) % COLORS.length < 8 ? 'none' : '6 4');
+    const name = (sym) => NAMES[sym] ?? '';
+    const shortName = (sym) => name(sym).replace(/ Limited$/, '');
+    const dash = (sym) => (symbols.indexOf(sym) < 8 ? 'none' : symbols.indexOf(sym) < COLORS.length ? '6 4' : '2 4');
     const time = (iso) => Date.parse(iso + 'T00:00:00Z');
     const dateFormat = (options) => {
       const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options });
@@ -178,6 +203,14 @@
       return { values, digits };
     }
 
+    // 1-2-5 prices for a logarithmic axis, or just powers of ten if too many.
+    function logTicks(lo, hi) {
+      const all = [];
+      for (let e = Math.floor(Math.log10(lo)); 10 ** e <= hi; e++) for (const m of [1, 2, 5]) all.push({ m, v: Number(`${m}e${e}`) });
+      const fit = all.filter((t) => t.v >= lo && t.v <= hi);
+      return (fit.length > 12 ? fit.filter((t) => t.m === 1) : fit).map((t) => t.v);
+    }
+
     // Days for short spans, first-of-month dates for longer ones.
     function dateTicks(dates, x, width) {
       const t0 = time(dates[0]), t1 = time(dates.at(-1)), out = [];
@@ -207,13 +240,13 @@
       const shown = symbols.filter((s) => selected.has(s));
       if (!shown.length) return message('No symbols selected. Pick one or more from the list above.');
 
-      const from = rangeStart(), single = shown.length === 1;
+      const from = rangeStart(), single = shown.length === 1, pgk = viewAs === 'PGK';
       const series = shown.map((sym) => {
         const rows = data[sym].filter((r) => r[0] >= from);
         const base = rows[0]?.[1];
         return {
           sym, rows, byDate: new Map(rows.map((r) => [r[0], r])),
-          value: single ? (r) => r[1] : (r) => (r[1] / base - 1) * 100,
+          value: pgk ? (r) => r[1] : (r) => (r[1] / base - 1) * 100,
           change: (r) => (r[1] / base - 1) * 100,
         };
       });
@@ -230,29 +263,33 @@
       const x = (t) => (t1 > t0 ? left + inset + (t - t0) / (t1 - t0) * (right - left - 2 * inset) : (left + right) / 2);
       let lo = Infinity, hi = -Infinity;
       for (const s of series) for (const r of s.rows) { const v = s.value(r); lo = Math.min(lo, v); hi = Math.max(hi, v); }
-      const pad = hi - lo > 1e-9 ? (hi - lo) * 0.08 : single ? hi * 0.05 : 1; // flat prices still need some height
-      lo -= pad; hi += pad;
-      const y = (v) => priceBottom - (v - lo) / (hi - lo) * (priceBottom - top);
+      // PNGX prices run from about K0.10 to K450. On an ordinary axis the highest
+      // would flatten all the others, so widely spread prices get a log axis.
+      const log = pgk && hi / lo > 10;
+      const scale = log ? Math.log10 : (v) => v;
+      const pad = hi - lo > 1e-9 ? (scale(hi) - scale(lo)) * 0.08 : pgk ? hi * 0.05 : 1; // flat prices still need some height
+      const min = scale(lo) - pad, max = scale(hi) + pad;
+      const y = (v) => priceBottom - (scale(v) - min) / (max - min) * (priceBottom - top);
 
       const root = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' });
-      const { values, digits } = ticks(lo, hi, 5);
+      const { values, digits } = log ? { values: logTicks(10 ** min, 10 ** max), digits: 2 } : ticks(min, max, 5);
       for (const v of values) {
-        const zero = !single && Math.abs(v) < 1e-9;
+        const zero = !pgk && Math.abs(v) < 1e-9;
         root.append(svg('line', { class: zero ? 'zero' : 'grid', x1: left, x2: right, y1: y(v), y2: y(v) }),
-          svg('text', { x: left - 8, y: y(v) + 4, 'text-anchor': 'end' }, single ? v.toFixed(Math.max(2, digits)) : percent(v, digits)));
+          svg('text', { x: left - 8, y: y(v) + 4, 'text-anchor': 'end' }, pgk ? v.toFixed(Math.max(2, digits)) : percent(v, digits)));
       }
       for (const t of dateTicks(dates, x, right - left)) root.append(svg('text', { x: t.x, y: H - 8, 'text-anchor': 'middle' }, t.label));
 
       if (single) {
         const { rows, sym } = series[0], volTop = priceBottom + 18;
-        const max = Math.max(...rows.map((r) => r[2]));
+        const most = Math.max(...rows.map((r) => r[2]));
         const w = Math.max(1, Math.min(24, (right - left) / rows.length * 0.6));
         root.append(svg('line', { class: 'zero', x1: left, x2: right, y1: bottom, y2: bottom }),
           svg('text', { x: left - 8, y: bottom + 1, 'text-anchor': 'end' }, 'Vol'));
-        if (max) root.append(svg('text', { x: left - 8, y: volTop + 8, 'text-anchor': 'end' }, compact(max)));
+        if (most) root.append(svg('text', { x: left - 8, y: volTop + 8, 'text-anchor': 'end' }, compact(most)));
         for (const [d, , vol] of rows) {
           // No trades: a flat grey marker on the baseline instead of a bar.
-          const h = vol ? Math.max(2, vol / max * (bottom - volTop)) : 2;
+          const h = vol ? Math.max(2, vol / most * (bottom - volTop)) : 2;
           root.append(svg('rect', { class: vol ? 'bar' : 'no-trades', x: x(time(d)) - w / 2, y: bottom - h, width: w, height: h,
             rx: vol ? Math.min(3, w / 4) : 0, fill: vol ? color(sym) : '#64748b', 'fill-opacity': vol ? 0.65 : 1 }));
         }
@@ -276,9 +313,10 @@
 
       // Text around the chart
       const span = dates.length > 1 ? `${fullDate(dates[0])} to ${fullDate(dates.at(-1))}` : fullDate(dates[0]);
-      $('title').textContent = single ? `${shown[0]}: closing price (PGK) and volume` : 'Price change since the start of the range';
-      const flat = single ? 0 : series.filter((s) => s.rows.length && s.rows.every((r) => r[1] === s.rows[0][1])).length;
-      $('note').textContent = flat > 1 ? `${flat} of these ${shown.length} symbols haven't changed price in this range, so their lines overlap at 0%.` : '';
+      const heading = (pgk ? 'Closing price (PGK)' : 'Price change since the start of the range') + (single ? ' and volume' : '');
+      $('title').textContent = single && name(shown[0]) ? `${shown[0]} · ${name(shown[0])}` : single ? shown[0] : heading;
+      const flat = pgk || single ? 0 : series.filter((s) => s.rows.length && s.rows.every((r) => r[1] === s.rows[0][1])).length;
+      $('note').textContent = log ? 'These prices are far apart, so the price axis is logarithmic: equal distances are equal percentage moves.' : flat > 1 ? `${flat} of these ${shown.length} symbols haven't changed price in this range, so their lines overlap at 0%.` : '';
       chartEl.tabIndex = 0;
       chartEl.setAttribute('role', 'group');
       chartEl.setAttribute('aria-label', `Chart of ${shown.join(', ')}, ${span}. Use the left and right arrow keys to read each day.`);
@@ -286,10 +324,11 @@
       $('legend').className = single ? 'legend one' : 'legend';
       $('legend').replaceChildren(...series.map((s) => {
         s.text = el('span', { className: 'value' });
-        const button = el('button', { type: 'button', title: `Show only ${s.sym}`, onclick: () => select([s.sym]) }, lineKey(s.sym), s.sym, s.text);
+        const button = el('button', { type: 'button', title: `Show only ${s.sym}`, onclick: () => select([s.sym]) }, lineKey(s.sym),
+          el('span', { className: 'entry' }, el('span', { className: 'row' }, s.sym, s.text), single ? '' : el('span', { className: 'name', textContent: shortName(s.sym) })));
         return el('li', {}, button);
       }));
-      view = { single, series, dates, xs: dates.map((d) => x(time(d))), x, y, hover, cross, span, index: null };
+      view = { single, series, dates, prefix: single ? heading + ' · ' : '', xs: dates.map((d) => x(time(d))), x, y, hover, cross, span, index: null };
       readout(null);
     }
 
@@ -297,10 +336,10 @@
     // each symbol's latest close when no day is pointed at.
     function readout(index) {
       if (!view) return;
-      const { single, series, dates, x, y, hover, cross, span } = view;
+      const { single, series, dates, prefix, x, y, hover, cross, span } = view;
       view.index = index;
       const date = dates[index];
-      $('when').textContent = date ? fullDate(date) : `${span}, latest close shown`;
+      $('when').textContent = prefix + (date ? fullDate(date) : `${span}, latest close shown`);
       hover.setAttribute('visibility', date ? 'visible' : 'hidden');
       if (date) for (const k of ['x1', 'x2']) cross.setAttribute(k, x(time(date)));
       for (const s of series) {
@@ -326,6 +365,7 @@
       $('picked').textContent = n === symbols.length ? `All symbols (${n})` : n === 1 ? [...selected][0] : n ? `${n} of ${symbols.length} symbols` : 'No symbols';
       for (const box of $('options').querySelectorAll('input')) box.checked = selected.has(box.value);
       for (const b of $('ranges').children) b.setAttribute('aria-pressed', b.textContent === range);
+      for (const b of $('views').children) b.setAttribute('aria-pressed', b.textContent === viewAs);
       draw();
     }
 
@@ -335,11 +375,14 @@
           if (box.checked) selected.add(sym); else selected.delete(sym);
           update();
         } });
-        const only = el('button', { type: 'button', title: `Show only ${sym}`, onclick: () => select([sym]) }, lineKey(sym), sym);
+        const only = el('button', { type: 'button', title: `Show only ${sym}`, onclick: () => select([sym]) }, lineKey(sym),
+          el('span', {}, sym, el('span', { className: 'name', textContent: name(sym) })));
         return el('div', { className: 'option' }, el('label', {}, box), only);
       }));
-      $('ranges').replaceChildren(...Object.keys(RANGES).map((name) =>
-        el('button', { type: 'button', textContent: name, onclick: () => { range = name; update(); } })));
+      $('ranges').replaceChildren(...Object.keys(RANGES).map((key) =>
+        el('button', { type: 'button', textContent: key, onclick: () => { range = key; update(); } })));
+      $('views').replaceChildren(...Object.entries(VIEWS).map(([unit, title]) =>
+        el('button', { type: 'button', textContent: unit, title, ariaLabel: title, onclick: () => { viewAs = unit; update(); } })));
       $('all').onclick = () => select(symbols);
       $('none').onclick = () => select([]);
 
