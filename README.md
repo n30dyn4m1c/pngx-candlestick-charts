@@ -1,13 +1,14 @@
 # 📈 PNGX Price & Volume Viewer
 
-A lightweight web page that compares the share prices of PNGX-listed companies and shows each one's closing price and traded volume. Made for PNG investors, traders and market watchers who want a quick look at the market from any browser or phone.
+A lightweight web page that shows the closing prices and traded volumes of PNGX-listed companies, one at a time or side by side. Made for PNG investors, traders and market watchers who want a quick look at the market from any browser or phone.
 
 ---
 
 ## 🚀 Key Features
 
-- **Compare symbols**: all symbols on one chart, as % change since the start of the chosen range. Tick or untick them in the dropdown, or click a ticker to see only that one.
-- **Single symbol**: closing price in PGK with volume bars. Days without trades get a flat grey marker.
+- **Compare symbols**: all symbols on one chart, with their closing prices in PGK. Tick or untick them in the dropdown, or click a ticker to see only that one. Company names appear under each ticker.
+- **PGK or %**: switch to % change since the start of the range to compare how much each price moved. When the selected prices are far apart (NEM trades near K450, CGA near K0.12), the PGK axis is logarithmic so every line stays readable.
+- **Single symbol**: volume bars appear under the price. Days without trades get a flat grey marker.
 - **Ranges**: 1M, 3M, 1Y or ALL, counted back from the newest date in the data.
 - **Daily readout**: hover, tap or use the arrow keys to read the values for one day.
 - **Fast and self-contained**: one HTML file and one data file, with no libraries, build step or third-party requests.
@@ -75,6 +76,10 @@ Open the failed run and look for the `FAILED` lines.
 - **`got an HTML page`**: PNGX's bot filter blocked the download. The script already retries, and the next scheduled run usually catches up. If it keeps happening, start a run by hand before the missing day drops out of PNGX's files.
 - **`unexpected CSV header`** or **`unreadable row`**: PNGX changed its file format. Update `HEADER` or `parseCsv` in `scripts/update-data.mjs`.
 - **No runs at all**: GitHub disables scheduled workflows in repositories with no activity for 60 days. Re-enable it from the Actions tab.
+
+### Add a new listing
+
+Add its ticker to `SYMBOLS` in `scripts/update-data.mjs` and its name to `NAMES` in `index.html`.
 
 ### Run locally
 
