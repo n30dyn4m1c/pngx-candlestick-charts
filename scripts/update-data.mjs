@@ -19,7 +19,7 @@ import { promisify } from 'node:util';
 
 const execFileP = promisify(execFile);
 
-const SYMBOLS = ['BSP', 'CCP', 'CGA', 'CPL', 'KAM', 'KSL', 'NEM', 'NGP', 'NIU', 'SST', 'STO'];
+const SYMBOLS = ['ADY', 'BSP', 'CCP', 'CGA', 'CPL', 'KAM', 'KSL', 'NEM', 'NGP', 'NIU', 'PLC', 'SST', 'STO'];
 const DATA_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'pngx.json');
 const PNGX_URL = (sym) => `https://www.pngx.com.pg/data/${sym}.csv?ssl=1`;
 const TIMEOUT_S = 30;

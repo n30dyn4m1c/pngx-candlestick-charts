@@ -44,7 +44,7 @@ data/pngx.json  ──►  GitHub Pages  ──►  index.html (inline SVG chart
 
 ### When a symbol can't be collected
 
-The run saves the symbols that worked, lists each failure with its reason in the log, and then **fails**, so GitHub can email you about it. It counts as a failure when PNGX returns an error, a web page instead of a CSV, a changed header, or a row that can't be read. A listing with a price of 0 (such as NIU) is logged as "no price published" and isn't a failure.
+The run saves the symbols that worked, lists each failure with its reason in the log, and then **fails**, so GitHub can email you about it. It counts as a failure when PNGX returns an error, a web page instead of a CSV, a changed header, or a row that can't be read. A listing with a price of 0 (such as NIU and ADY) is logged as "no price published" and isn't a failure.
 
 ---
 
