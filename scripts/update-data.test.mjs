@@ -1,7 +1,7 @@
 // Run with: node --test scripts/update-data.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCsv, mergeRows, serialise } from './update-data.mjs';
+import { parseCsv, readResponse, mergeRows, serialise } from './update-data.mjs';
 
 const HEADER = 'Date,Short Name,Bid,Offer,Last,Close,High,Low,Open,Chg. Today,Vol. Today,Num. Trades';
 
@@ -21,6 +21,17 @@ test('parseCsv leaves out days with no price (real NIU file)', () => {
 
 test('parseCsv rejects HTML, and marks it as worth retrying', () => {
   assert.throws(() => parseCsv('<html><head></head></html>'), (err) => /HTML page/.test(err.message) && err.retry);
+});
+
+test('readResponse returns the body of a 200', () => {
+  assert.equal(readResponse(`${HEADER}\nrow\n\n200`), `${HEADER}\nrow\n`);
+});
+
+test('readResponse retries the bot filter\'s 202, rate limits and server errors, but not other statuses', () => {
+  const page = '<html><head><meta http-equiv="refresh" content="0;/.well-known/sgcaptcha/"></meta></head></html>';
+  assert.throws(() => readResponse(`${page}\n202`), (err) => /^HTTP 202: .*sgcaptcha/.test(err.message) && err.retry === true);
+  for (const status of [429, 500, 503]) assert.throws(() => readResponse(`\n${status}`), (err) => err.message === `HTTP ${status}` && err.retry === true);
+  for (const status of [403, 404]) assert.throws(() => readResponse(`\n${status}`), (err) => err.message === `HTTP ${status}` && err.retry === false);
 });
 
 test('parseCsv rejects unexpected headers and files without rows', () => {

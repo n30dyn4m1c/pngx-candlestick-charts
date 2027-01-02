@@ -95,6 +95,21 @@ export function serialise(data) {
 // Fetching
 // ---------------------------------------------------------------------------
 
+// Takes the body followed by a line with the HTTP status, as curl prints them,
+// and returns the body. PNGX's bot filter sends its HTML page with status 202,
+// so that is a passing block to retry, like a 429 or a server error.
+export function readResponse(stdout) {
+  const cut = stdout.lastIndexOf('\n');
+  const body = stdout.slice(0, cut);
+  const status = Number(stdout.slice(cut + 1));
+  if (status !== 200) {
+    const snippet = body.replace(/\s+/g, ' ').trim().slice(0, 200);
+    throw Object.assign(new Error(`HTTP ${status}${snippet && `: ${snippet}`}`),
+      { retry: status === 202 || status === 429 || status >= 500 });
+  }
+  return body;
+}
+
 // PNGX drops connections from Node's built-in fetch but serves curl normally.
 async function fetchCsv(sym) {
   let stdout;
@@ -105,10 +120,7 @@ async function fetchCsv(sym) {
     if (err.code === 'ENOENT') throw new Error('curl is not installed');
     throw Object.assign(new Error(String(err.stderr || err.message).trim()), { retry: true });
   }
-  const cut = stdout.lastIndexOf('\n');
-  const status = Number(stdout.slice(cut + 1));
-  if (status !== 200) throw Object.assign(new Error(`HTTP ${status}`), { retry: status >= 500 || status === 429 });
-  return stdout.slice(0, cut);
+  return readResponse(stdout);
 }
 
 // Fetches the symbols in small parallel batches: { rows: Map, errors: Map }.

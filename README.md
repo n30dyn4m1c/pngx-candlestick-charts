@@ -73,7 +73,7 @@ The run saves the symbols that worked, lists each failure with its reason in the
 
 Open the failed run and look for the `FAILED` lines.
 
-- **`got an HTML page`**: PNGX's bot filter blocked the download. The script already retries, and the next scheduled run usually catches up. If it keeps happening, start a run by hand before the missing day drops out of PNGX's files.
+- **`HTTP 202`** or **`got an HTML page`**: PNGX's bot filter blocked the download. The script already retries, and the next scheduled run usually catches up. If it keeps happening, start a run by hand before the missing day drops out of PNGX's files.
 - **`unexpected CSV header`** or **`unreadable row`**: PNGX changed its file format. Update `HEADER` or `parseCsv` in `scripts/update-data.mjs`.
 - **No runs at all**: GitHub disables scheduled workflows in repositories with no activity for 60 days. Re-enable it from the Actions tab.
 
